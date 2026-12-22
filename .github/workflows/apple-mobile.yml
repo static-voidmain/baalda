@@ -71,6 +71,8 @@ jobs:
           archive_app=$(find src-tauri/gen/apple/build -name Baalda.app -type d -print -quit)
           test -d "$archive_app"
           xcrun vtool -show-build "$archive_app/Baalda" | grep -q 'platform IOSSIMULATOR'
+          codesign --verify --strict "$archive_app"
+          xcrun otool -l "$archive_app/Baalda" | grep 'sectname __entitlements'
           ditto -c -k --keepParent "$archive_app" "$RUNNER_TEMP/Baalda-simulator.zip"
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'simulator'
