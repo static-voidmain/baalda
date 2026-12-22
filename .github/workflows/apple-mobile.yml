@@ -8,9 +8,10 @@ on:
         type: boolean
         default: false
   push:
-    branches: [staging, feature/apple-mobile]
+    branches: [staging, feature/apple-mobile, feature/apple-mobile-ci]
     paths:
       - app/apps/desktop/**
+      - app/crates/baalda-core/**
       - app/pnpm-lock.yaml
       - scripts/ios-ci/**
       - scripts/configure-ios-google.py
@@ -53,9 +54,9 @@ jobs:
           cache-dependency-path: app/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: rustup target add ${{ matrix.rust }}
-      - name: Check synchronization rules
+      - name: Check sign-in and synchronization rules
         run: |
-          pnpm exec vitest run src/lib/__tests__/cloudDrive.test.ts
+          pnpm exec vitest run src/lib/__tests__/cloudDrive.test.ts src/lib/auth/__tests__/authManager.test.ts
           swiftc src-tauri/cloud-drive/ios/Sources/TransferDirection.swift src-tauri/cloud-drive/tests/main.swift -o "$RUNNER_TEMP/cloud-rules"
           "$RUNNER_TEMP/cloud-rules"
       - name: Configure Google Drive
