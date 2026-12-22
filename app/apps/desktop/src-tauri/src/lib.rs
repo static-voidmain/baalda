@@ -16,6 +16,7 @@ pub mod commands;
 pub mod dashboard;
 #[cfg(desktop)]
 mod dashboard_remote;
+#[cfg(desktop)]
 mod start_video;
 mod agent_runner;
 pub use baalda_core::error;
@@ -297,8 +298,11 @@ pub fn run() {
             dashboard_remote::update_dashboard_link,
             #[cfg(desktop)]
             dashboard_remote::unmount_dashboard_link,
+            #[cfg(desktop)]
             start_video::start_video_native,
+            #[cfg(desktop)]
             start_video::show_start_video,
+            #[cfg(desktop)]
             start_video::close_start_video,
             #[cfg(desktop)]
             clipboard::clipboard_write,

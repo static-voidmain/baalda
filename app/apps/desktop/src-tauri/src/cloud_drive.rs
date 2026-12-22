@@ -54,7 +54,7 @@ pub async fn cloud_drive(
         let embedded = crate::attachments::list_attachments(&root)?.into_iter()
             .map(|a| (format!("attachment:{}", a.sha256), a.rel_path));
         let entries: Vec<_> = notes.chain(binaries).chain(embedded).filter_map(|(id, path)| {
-            if vault::rel_path_is_ignored(&path) || vault::resolve_in_vault(&root, &path).is_err() {
+            if vault::is_excluded(&root, &path, false) || vault::resolve_in_vault(&root, &path).is_err() {
                 return None;
             }
             let writable = match &grants {
@@ -84,7 +84,8 @@ pub async fn cloud_drive(
     };
     for change in result.incoming {
         let is_note = notes.get(&change.id) == Some(&change.path);
-        if !is_note && binaries.get(&change.id) != Some(&change.path) {
+        if vault::is_excluded(&current_root, &change.path, false)
+            || (!is_note && binaries.get(&change.id) != Some(&change.path)) {
             result.conflicts += 1;
             continue;
         }

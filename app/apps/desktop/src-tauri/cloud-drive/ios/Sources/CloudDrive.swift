@@ -30,7 +30,10 @@ private func failure(_ message: String) -> NSError {
 private func child(_ root: URL, _ path: String) throws -> URL {
     var url = root
     for part in path.components(separatedBy: "/") {
-        guard !part.isEmpty, !part.hasPrefix("."), !part.contains("\\") else {
+        // Rust applies the vault's opt-in rules for hidden files. Never walk
+        // outside the selected tree or into a private metadata directory.
+        guard !part.isEmpty, ![".", "..", ".context", ".git"].contains(part.lowercased()),
+              !part.contains("\\") else {
             throw failure("Invalid vault path")
         }
         url.appendPathComponent(part)
