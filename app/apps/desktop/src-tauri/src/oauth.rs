@@ -1,4 +1,4 @@
-//! Loopback listener for desktop Google / Microsoft sign-in (spec 04 §7).
+//! Loopback listener for Google / Microsoft sign-in (spec 04 §7).
 //!
 //! Google consent can't redirect into the Tauri webview, so it runs in the
 //! system browser and lands on a short-lived `http://127.0.0.1:<port>/…` URL
@@ -8,9 +8,10 @@
 //!   1. `google_oauth_listen` binds an ephemeral loopback port, spawns a thread
 //!      that waits for the single browser redirect, and returns the port. The TS
 //!      layer then asks the server for the Google authorize URL (embedding this
-//!      port in the callback) and opens it in the browser.
+//!      port in the callback) and opens it in the browser on desktop.
 //!   2. `google_oauth_await` blocks until the redirect arrives (or times out)
-//!      and returns the one-time `code` (or the OAuth `error`).
+//!      and returns the one-time `code` (or the OAuth `error`). On iOS it opens
+//!      a system authentication sheet so the listener stays in the foreground.
 //!
 //! Everything stays on 127.0.0.1, so the token handoff never leaves the machine
 //! and no OS firewall prompt is triggered.
@@ -21,6 +22,7 @@ use serde::Serialize;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{Manager, State};
 use uuid::Uuid;
@@ -28,6 +30,11 @@ use uuid::Uuid;
 /// Ok(code) on a successful redirect, Err(message) on an OAuth error or a
 /// malformed/absent redirect.
 pub type OauthResult = Result<String, String>;
+
+pub struct PendingOauth {
+    nonce: Arc<String>,
+    receiver: mpsc::Receiver<OauthResult>,
+}
 
 /// How long the browser flow may take before we give up waiting.
 const FLOW_TIMEOUT: Duration = Duration::from_secs(180);
@@ -42,6 +49,7 @@ const FLOW_TIMEOUT: Duration = Duration::from_secs(180);
 pub struct OauthListen {
     pub port: u16,
     pub state: String,
+    pub in_app_browser: bool,
 }
 
 /// Bind a loopback listener and start waiting for the OAuth redirect in the
@@ -59,13 +67,17 @@ pub fn google_oauth_listen(state: State<AppState>) -> AppResult<OauthListen> {
     // High-entropy single-use nonce (122 random bits) — unguessable, so a local
     // attacker cannot forge a matching callback.
     let nonce = Uuid::new_v4().to_string();
-    let expected = nonce.clone();
+    let active = Arc::new(nonce.clone());
+    let expected = Arc::downgrade(&active);
 
     let (tx, rx) = mpsc::channel::<OauthResult>();
     *state
         .oauth_rx
         .lock()
-        .map_err(|_| AppError::new("oauth: state poisoned"))? = Some(rx);
+        .map_err(|_| AppError::new("oauth: state poisoned"))? = Some(PendingOauth {
+        nonce: active,
+        receiver: rx,
+    });
 
     std::thread::spawn(move || {
         // Non-blocking accept so the thread can honour the deadline and never
@@ -75,11 +87,14 @@ pub fn google_oauth_listen(state: State<AppState>) -> AppResult<OauthListen> {
             return;
         }
         let deadline = Instant::now() + FLOW_TIMEOUT;
-        loop {
+        // Closing the iOS sheet or replacing an abandoned flow drops its nonce.
+        while expected.strong_count() > 0 {
             match listener.accept() {
                 Ok((stream, _)) => {
+                    let Some(nonce) = expected.upgrade() else { return };
                     let _ = stream.set_nonblocking(false);
-                    let _ = tx.send(handle_connection(stream, &expected));
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    let _ = tx.send(handle_connection(stream, &nonce));
                     return;
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -97,7 +112,7 @@ pub fn google_oauth_listen(state: State<AppState>) -> AppResult<OauthListen> {
         }
     });
 
-    Ok(OauthListen { port, state: nonce })
+    Ok(OauthListen { port, state: nonce, in_app_browser: cfg!(target_os = "ios") })
 }
 
 /// Wait for the redirect and return the one-time code. Errors if the flow
@@ -108,10 +123,14 @@ pub fn google_oauth_listen(state: State<AppState>) -> AppResult<OauthListen> {
 /// and freeze the whole webview until it returns (so nothing — not even a Cancel
 /// button — could respond). Off the main thread the UI stays live throughout.
 #[tauri::command]
-pub async fn google_oauth_await(state: State<'_, AppState>) -> AppResult<String> {
+pub async fn google_oauth_await(
+    state: State<'_, AppState>,
+    webview: tauri::Webview,
+    authorize_url: Option<String>,
+) -> AppResult<String> {
     // Take the receiver out (dropping the guard) before we await — a MutexGuard
     // can't be held across an await point, and the receiver moves into the task.
-    let rx = {
+    let pending = {
         let mut guard = state
             .oauth_rx
             .lock()
@@ -121,10 +140,31 @@ pub async fn google_oauth_await(state: State<'_, AppState>) -> AppResult<String>
             .ok_or_else(|| AppError::new("oauth: no listen in progress"))?
     };
 
+    #[cfg(target_os = "ios")]
+    {
+        // Switching to Safari suspends the app and its loopback listener. Keep
+        // the system authentication session presented over the active webview.
+        crate::agent_runner::trusted_window(&webview)?;
+        let url = authorize_url.ok_or_else(|| AppError::new("Missing sign-in URL"))?;
+        let drive = webview.state::<tauri_plugin_cloud_drive::Drive<tauri::Wry>>();
+        let _: serde_json::Value = drive.0.run_mobile_plugin_async(
+            "signIn",
+            serde_json::json!({
+                "url": url,
+                "scheme": callback_scheme(&pending.nonce),
+                "timeout": FLOW_TIMEOUT.as_secs(),
+            }),
+        ).await.map_err(|e| AppError::new(e.to_string()))?;
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = (webview, authorize_url);
+
     // A hair longer than the listener's own deadline so we surface its message
     // rather than a bare channel timeout.
     let recv = tauri::async_runtime::spawn_blocking(move || {
-        rx.recv_timeout(FLOW_TIMEOUT + Duration::from_secs(5))
+        let result = pending.receiver.recv_timeout(FLOW_TIMEOUT + Duration::from_secs(5));
+        drop(pending.nonce);
+        result
     })
     .await
     .map_err(|e| AppError::new(format!("oauth: await task failed: {e}")))?;
@@ -165,6 +205,22 @@ pub fn google_oauth_return_to_app(app: tauri::AppHandle) {
     if let Err(e) = window.set_focus() {
         log::warn!("[oauth] could not focus the app after sign-in: {e}");
     }
+}
+
+#[cfg(any(target_os = "ios", test))]
+fn callback_scheme(nonce: &str) -> String {
+    format!("baalda-auth-{nonce}")
+}
+
+// The redirect only closes the system sheet. Credentials stay on the validated
+// loopback channel, even if another app registers a similar URL scheme.
+#[cfg(any(target_os = "ios", test))]
+fn session_redirect(nonce: &str) -> String {
+    format!(
+        "HTTP/1.1 302 Found\r\nLocation: {}://complete\r\nCache-Control: no-store\r\n\
+         Referrer-Policy: no-referrer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        callback_scheme(nonce)
+    )
 }
 
 /// The Baalda wordmark (ink version — the "BAALDA" lettering with the neural
@@ -297,7 +353,14 @@ fn handle_connection(mut stream: std::net::TcpStream, expected_state: &str) -> O
         ),
     };
 
+    #[cfg(target_os = "ios")]
+    let response = {
+        let _ = (ok, title, body);
+        session_redirect(expected_state)
+    };
+    #[cfg(not(target_os = "ios"))]
     let html = render_page(ok, title, body);
+    #[cfg(not(target_os = "ios"))]
     let response = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
          Content-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -315,6 +378,17 @@ mod tests {
     use super::*;
     use std::io::Read;
     use std::net::TcpStream;
+
+    #[test]
+    fn ios_completion_is_specific_to_the_flow_and_contains_no_credentials() {
+        let nonce = Uuid::new_v4().to_string();
+        let response = session_redirect(&nonce);
+        assert!(response.starts_with("HTTP/1.1 302 Found\r\n"));
+        assert!(response.contains(&format!("Location: baalda-auth-{nonce}://complete\r\n")));
+        assert!(response.contains("Referrer-Policy: no-referrer"));
+        assert!(!response.contains('?'));
+        assert_ne!(callback_scheme(&nonce), callback_scheme(&Uuid::new_v4().to_string()));
+    }
 
     /// Serve one connection with a fixed expected nonce, returning the result.
     fn serve_once(expected: &'static str) -> (u16, mpsc::Receiver<OauthResult>) {
@@ -341,6 +415,9 @@ mod tests {
         let _ = stream.read_to_string(&mut buf);
 
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Ok("abc123".into()));
+        #[cfg(target_os = "ios")]
+        assert_eq!(buf, session_redirect("nonce-1"));
+        #[cfg(not(target_os = "ios"))]
         assert!(buf.contains("Finishing sign-in"));
         assert!(!buf.contains("Signed in"));
         assert!(!buf.contains("abc123"));

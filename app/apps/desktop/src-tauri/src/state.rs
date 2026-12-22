@@ -2,9 +2,8 @@
 //! watcher handle. Guarded by a single mutex; commands clone out the pieces
 //! they need and release the lock quickly.
 
-use crate::oauth::OauthResult;
+use crate::oauth::PendingOauth;
 use std::collections::HashMap;
-use std::sync::mpsc::Receiver;
 use std::sync::Mutex;
 
 #[derive(Default)]
@@ -13,7 +12,7 @@ pub struct AppState {
     /// Pending Google-OAuth loopback handoff: `google_oauth_listen` parks the
     /// receiver here; `google_oauth_await` takes it out and blocks on it. Its
     /// own mutex so it never contends with the vault/index lock.
-    pub oauth_rx: Mutex<Option<Receiver<OauthResult>>>,
+    pub oauth_rx: Mutex<Option<PendingOauth>>,
     /// The parsed app `config.json`, cached after its first read.
     ///
     /// Its OWN mutex, deliberately: a config read must never queue behind the

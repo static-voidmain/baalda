@@ -1241,9 +1241,11 @@ export const saveTextFile = (path: string, contents: string) =>
 export interface OauthListen {
   port: number;
   state: string;
+  inAppBrowser?: boolean;
 }
 export const googleOauthListen = () => invoke<OauthListen>("google_oauth_listen");
-export const googleOauthAwait = () => invoke<string>("google_oauth_await");
+export const googleOauthAwait = (authorizeUrl?: string) =>
+  invoke<string>("google_oauth_await", { authorizeUrl });
 /** Best-effort restore/show/focus of this exact app process after sign-in. */
 export const googleOauthReturnToApp = () => invoke<void>("google_oauth_return_to_app");
 

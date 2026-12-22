@@ -53,8 +53,20 @@ private func read(_ url: URL) throws -> Data? {
 
 final class CloudDrive: Plugin, UIDocumentPickerDelegate {
     private let account = GoogleDriveAccount()
+    private let baaldaSignIn = BaaldaSignIn()
     private var pending: (Invoke, String)?
     private let queue = DispatchQueue(label: "com.baalda.cloud-drive")
+
+    @objc func signIn(_ invoke: Invoke) throws {
+        let request = try invoke.parseArgs(BaaldaSignIn.Request.self)
+        DispatchQueue.main.async {
+            guard let window = self.manager.viewController?.view.window else {
+                invoke.reject("No active app window")
+                return
+            }
+            self.baaldaSignIn.start(request, window: window, invoke: invoke)
+        }
+    }
 
     @objc func choose(_ invoke: Invoke) throws {
         let binding = try invoke.parseArgs(Binding.self)

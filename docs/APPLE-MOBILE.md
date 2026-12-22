@@ -12,6 +12,12 @@ For registered devices, configure the repository variable `APPLE_DEVELOPMENT_TEA
 
 For local builds, install the workspace dependencies in `app/`, enable the iOS platform in Xcode, add the Rust targets `aarch64-apple-ios` and `aarch64-apple-ios-sim`, and run `pnpm exec tauri ios build --target aarch64` from `app/apps/desktop`. An Xcode signing identity and provisioning profile are required for a device build.
 
+## Sign in to Baalda
+
+Choose **Turn on sync → Continue with Google** and complete sign-in in the system authentication sheet. Keep Baalda open until the sheet closes. The server briefly redirects to a random port on `127.0.0.1` on the same device. Baalda checks the request state, exchanges the one-time code and saves the session in Keychain. Cancelling the sheet lets you retry.
+
+This signs you in to Baalda for team vaults. Connecting a separate Google Drive copy requires the iOS client configuration below.
+
 ## Connect cloud storage
 
 - **iCloud Drive** — choose **iCloud Drive / Files**, choose an iCloud Drive folder, then tap **Sync now**. The app remembers the folder on that device. Reselect it if access is revoked.
