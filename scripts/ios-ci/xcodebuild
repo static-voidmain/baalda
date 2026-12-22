@@ -5,12 +5,17 @@ import os
 import sys
 
 args = sys.argv[1:]
-for i, arg in enumerate(args[:-1]):
-    if arg == "-destination" and "name=Any iOS Simulator Device" in args[i + 1]:
-        args[i + 1] = "generic/platform=iOS Simulator"
-        args = [value for value in args if not value.startswith("ARCHS=")]
-        if "-arch" in args:
-            args[args.index("-arch") + 1] = "arm64"
-        args.extend(["ARCHS=arm64", "ONLY_ACTIVE_ARCH=NO"])
-        break
+if "iphonesimulator" in args or any("name=Any iOS Simulator Device" in arg for arg in args):
+    if "-destination" in args:
+        args[args.index("-destination") + 1] = "generic/platform=iOS Simulator"
+    else:
+        args.extend(["-destination", "generic/platform=iOS Simulator"])
+    # Tauri's --no-sign also disables the simulated app identifier. Let
+    # Xcode embed it for Keychain access without a distribution identity.
+    override = ("ARCHS=", "CODE_SIGN_IDENTITY=", "CODE_SIGNING_ALLOWED=",
+                "CODE_SIGNING_REQUIRED=", "CODE_SIGN_ENTITLEMENTS=")
+    args = [value for value in args if not value.startswith(override)]
+    if "-arch" in args:
+        args[args.index("-arch") + 1] = "arm64"
+    args.extend(["ARCHS=arm64", "ONLY_ACTIVE_ARCH=NO", "CODE_SIGN_IDENTITY=-"])
 os.execv("/usr/bin/xcodebuild", ["xcodebuild", *args])
