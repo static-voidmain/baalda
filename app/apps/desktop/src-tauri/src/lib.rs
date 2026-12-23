@@ -318,8 +318,11 @@ pub fn run() {
             clipboard::clipboard_write,
             #[cfg(desktop)]
             clipboard::clipboard_clear_if,
+            #[cfg(desktop)]
             relaunch::set_background_relaunch,
+            #[cfg(desktop)]
             relaunch::launched_in_background,
+            #[cfg(desktop)]
             commands::pick_vault,
             commands::open_vault,
             commands::get_last_vault,
@@ -400,11 +403,21 @@ pub fn run() {
             commands::get_server_url,
             commands::set_server_url,
             commands::get_vaults_root,
+            #[cfg(desktop)]
             commands::set_vaults_root,
+            #[cfg(desktop)]
             commands::pick_vaults_root,
+            #[cfg(desktop)]
             commands::reset_vaults_root,
             #[cfg(target_os = "ios")]
             cloud_drive::cloud_drive,
+            #[cfg(target_os = "ios")]
+            commands::ios_files::list_files_vaults,
+            #[cfg(target_os = "ios")]
+            commands::ios_files::reveal_files_vaults,
+            #[cfg(target_os = "ios")]
+            commands::ios_files::rename_files_vault,
+            #[cfg(desktop)]
             commands::pick_folder,
             commands::pick_files,
             commands::save_file,

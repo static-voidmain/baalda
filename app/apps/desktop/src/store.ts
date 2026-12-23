@@ -8,6 +8,8 @@ import { create } from "zustand";
 import * as ipc from "./lib/ipc";
 import { DOCUMENTS_BLOCKED_TEXT, isDocumentsDenied } from "./lib/vault/folderErrors";
 import { bridgeManager } from "./lib/bridge";
+import { supportsDesktop } from "./lib/platformCapabilities";
+import { locateInFiles } from "./lib/filesVaults";
 import { resetVaultKeySessions } from "./lib/vaultKeys/session";
 import {
   onVaultKeyBlockChange,
@@ -1029,14 +1031,14 @@ interface AppStore {
   /** Open a plain local folder as the current (unsynced) vault — leaving any
    *  synced vault's sync context behind. Used by the switcher's local rows
    *  and "Open a folder…". */
-  openLocalVault: (path: string) => Promise<void>;
+  openLocalVault: (path: string, filesId?: string) => Promise<void>;
   /** Forget a local vault from this device's list. The folder and its `.md`
    *  files stay on disk — it can be re-opened later. */
   removeLocalVault: (path: string) => Promise<void>;
   /** Move a local vault's folder (and all its notes) to the OS trash, then
    *  forget it. Destructive — there's no server copy, the on-disk files are the
    *  only copy. */
-  deleteLocalVault: (path: string) => Promise<void>;
+  deleteLocalVault: (path: string, filesId?: string) => Promise<void>;
   /** Detach from the open local folder and drop to the empty/welcome state. */
   closeLocalVault: () => void;
   /** Another app (the command line) took this vault's folder: stop syncing it here. */
@@ -1645,7 +1647,8 @@ async function planForMissingFolder(
   path: string,
 ): Promise<ReturnType<typeof planMissingFolder> | { kind: "present" }> {
   await new Promise((r) => setTimeout(r, MISSING_FOLDER_SETTLE_MS));
-  if (await ipc.folderExists(path).catch(() => false)) return { kind: "present" };
+  if (await ipc.folderExists(path).catch(() => false)
+      && (supportsDesktop || (orgId && await peekStampedOrgId(path) === orgId))) return { kind: "present" };
   let root: string | null = null;
   try {
     root = await ipc.getVaultsRoot();
@@ -1662,7 +1665,9 @@ async function planForMissingFolder(
       console.warn("[vault] folder rediscovery failed", e);
     }
   }
-  return planMissingFolder({ path, root, stampMatches: found, canSync: !!orgId });
+  // In Files a temporarily missing folder may be mid-move. Only the user
+  // can elect to restore a fresh copy. A matching stamp can still rebind.
+  return planMissingFolder({ path, root, stampMatches: found, canSync: supportsDesktop && !!orgId });
 }
 
 function folderRecoveryTarget(get: () => AppStore): FolderRecoveryTarget | null {
@@ -2382,7 +2387,7 @@ export const useStore = create<AppStore>((set, get) => ({
   locateOriginalVaultFolder: async () => {
     const restored = get().folderAutoRestored;
     if (!restored) return;
-    const picked = await ipc.pickFolder();
+    const picked = supportsDesktop ? await ipc.pickFolder() : await locateInFiles(restored.orgId);
     if (!picked) return; // cancelled: keep the notice and the restored folder
     // A switch while the picker was open: this vault is no longer the open one.
     if (get().folderAutoRestored?.orgId !== restored.orgId) return;
@@ -2497,7 +2502,7 @@ export const useStore = create<AppStore>((set, get) => ({
   setHomeSectionHidden: (hidden) => {
     writeHomeSectionHidden(hidden);
     const state = get();
-    if (hidden && state.vault) writePersonalHome(state.vault.path, null);
+    if (hidden && state.vault) writePersonalHome(state.vault.preferencesKey ?? state.vault.path, null);
     set({ homeSectionHidden: hidden,
       ...(hidden ? { personalHomeDocId: null, homePickerOpen: false,
         homeLandingPending: false, homeNavigationPath: null, homeActivation: null,
@@ -2540,7 +2545,7 @@ export const useStore = create<AppStore>((set, get) => ({
     const item: PinnedItem = isDir ? { kind: "folder", path } : { kind: "note", docId: docId! };
     if (scope === "personal") {
       const next = togglePinned(get().personalPins, item);
-      writePersonalPins(vault.path, next);
+      writePersonalPins(vault.preferencesKey ?? vault.path, next);
       set({ personalPins: next });
     } else {
       const orgId = get().syncEnabled ? get().session?.activeOrganizationId : null;
@@ -2564,7 +2569,7 @@ export const useStore = create<AppStore>((set, get) => ({
       if (!sameVault(get, epoch)) return;
     }
     if (scope === "personal") {
-      writePersonalHome(vault.path, docId ?? null);
+      writePersonalHome(vault.preferencesKey ?? vault.path, docId ?? null);
       set({ personalHomeDocId: docId ?? null, homeActivation: null });
     } else {
       const orgId = get().syncEnabled ? get().session?.activeOrganizationId : null;
@@ -2572,7 +2577,7 @@ export const useStore = create<AppStore>((set, get) => ({
       const res = await authManager.api.patchVaultAppearance(orgId, { homeDocId: docId ?? null });
       if (sameVault(get, epoch) && path) {
         // Choosing the vault Home explicitly also means using it on this device.
-        writePersonalHome(vault.path, null);
+        writePersonalHome(vault.preferencesKey ?? vault.path, null);
         set({ personalHomeDocId: null });
       }
       get().receiveVaultAppearance(orgId, res.settings);
@@ -2619,8 +2624,8 @@ export const useStore = create<AppStore>((set, get) => ({
     set({
       ...(startNow ? { startChoice: true } : {}),
       vault: v,
-      personalPins: readPersonalPins(v?.path),
-      personalHomeDocId: readPersonalHome(v?.path, get().homeSectionHidden),
+      personalPins: readPersonalPins(v?.preferencesKey ?? v?.path),
+      personalHomeDocId: readPersonalHome(v?.preferencesKey ?? v?.path, get().homeSectionHidden),
       homePickerOpen: false,
       ...(switched ? { homeLandingPending: true, homeActivation: null, homeNavigationPath: null } : {}),
       itemColors: readItemColors(v?.path),
@@ -3427,7 +3432,7 @@ export const useStore = create<AppStore>((set, get) => ({
       if (appearance?.pinnedItems) get().receiveVaultAppearance(orgId, { ...appearance, pinnedItems: renamePinnedFolders(appearance.pinnedItems, from, to) });
     }
     if (vault && pins.some((p, i) => p !== get().personalPins[i])) {
-      writePersonalPins(vault.path, pins);
+      writePersonalPins(vault.preferencesKey ?? vault.path, pins);
       set({ personalPins: pins });
     }
     const tabs = get().openTabs;
@@ -4605,7 +4610,8 @@ export const useStore = create<AppStore>((set, get) => ({
       const activation = authManager.api.setActiveOrganization(organizationId);
       activation.catch(() => {});
       const bound = readOrgVaults()[organizationId];
-      const boundOk = !!bound && (await ipc.folderExists(bound).catch(() => false));
+      const boundOk = !!bound && (await ipc.folderExists(bound).catch(() => false))
+        && (supportsDesktop || await peekStampedOrgId(bound) === organizationId);
       if (superseded()) return;
       let openError: unknown = null;
       if (boundOk) {
@@ -4753,7 +4759,7 @@ export const useStore = create<AppStore>((set, get) => ({
           } catch (e) {
             console.warn("[vault] auto-restoring the vault folder failed; asking", e);
             if (superseded()) return;
-            if (isDocumentsDenied(e)) {
+            if (supportsDesktop && isDocumentsDenied(e)) {
               askForFolder({ text: DOCUMENTS_BLOCKED_TEXT, path: null, documentsDenied: true });
               return;
             }
@@ -4793,7 +4799,7 @@ export const useStore = create<AppStore>((set, get) => ({
         if (superseded()) return;
         // Documents blocked by macOS privacy: explain it rather than invite
         // "any folder" (a user once picked their home folder from here).
-        if (isDocumentsDenied(e)) {
+        if (supportsDesktop && isDocumentsDenied(e)) {
           askForFolder({ text: DOCUMENTS_BLOCKED_TEXT, path: null, documentsDenied: true });
           return;
         }
@@ -5200,7 +5206,8 @@ export const useStore = create<AppStore>((set, get) => ({
     if (folderPath) {
       if (get().vault?.path === folderPath) get().closeLocalVault();
       try {
-        await ipc.deleteVault(folderPath);
+        if (supportsDesktop) await ipc.deleteVault(folderPath);
+        else await ipc.deleteVault(folderPath, undefined, organizationId);
       } catch (e) {
         toast(e instanceof Error ? e.message : String(e), "error");
       }
@@ -5341,8 +5348,8 @@ export const useStore = create<AppStore>((set, get) => ({
     set({
       ...(offerStart ? { startChoice: true } : {}),
       vault: info,
-      personalPins: readPersonalPins(info.path),
-      personalHomeDocId: readPersonalHome(info.path, get().homeSectionHidden),
+      personalPins: readPersonalPins(info.preferencesKey ?? info.path),
+      personalHomeDocId: readPersonalHome(info.preferencesKey ?? info.path, get().homeSectionHidden),
       homePickerOpen: false,
       homeLandingPending: true,
       homeNavigationPath: null,
@@ -5369,7 +5376,7 @@ export const useStore = create<AppStore>((set, get) => ({
     }
   },
 
-  openLocalVault: async (path) => {
+  openLocalVault: async (path, filesId) => {
     // A local vault is a plain folder that isn't syncing to an org. Opening
     // one tears down any active vault sync (we're no longer in that org's
     // folder) and leaves sync off until the user explicitly turns it on.
@@ -5385,6 +5392,11 @@ export const useStore = create<AppStore>((set, get) => ({
     // Announce the switch to the chrome (header rename + app-wide overlay) the
     // same way an org switch does — but only when there IS a vault to switch
     // from; a first open from the picker has its own busy state.
+    if (!supportsDesktop && !filesId) {
+      const folder = (await ipc.listFilesVaults()).find((f) => f.path === path && !f.organizationId);
+      if (!folder) throw new Error("Open Vaults in Files to choose a local folder.");
+      filesId = folder.id;
+    }
     const isSwitch = get().vault != null;
     if (isSwitch) {
       const name = path.split(/[\\/]/).filter(Boolean).pop() ?? "vault";
@@ -5392,7 +5404,7 @@ export const useStore = create<AppStore>((set, get) => ({
     }
     try {
       leaveVaultSync();
-      await get().adoptOpenedVault(await ipc.openVault(path));
+      await get().adoptOpenedVault(await (filesId ? ipc.openVault(path, filesId) : ipc.openVault(path)));
     } finally {
       // Clear only our own claim: an org switch that started meanwhile owns
       // the flag now.
@@ -5412,7 +5424,7 @@ export const useStore = create<AppStore>((set, get) => ({
     }
   },
 
-  deleteLocalVault: async (path) => {
+  deleteLocalVault: async (path, filesId) => {
     // Tear down open state FIRST if this is the current folder, so nothing keeps
     // reading from it while it's moved to the trash. Whatever the sync state:
     // a signed-in session with a local folder open used to skip this, so the
@@ -5424,7 +5436,8 @@ export const useStore = create<AppStore>((set, get) => ({
     // from recents and drops a `current` link to it. Destructive — the UI gates
     // it behind the confirm dialog.
     try {
-      await ipc.deleteVault(path);
+      if (filesId) await ipc.deleteVault(path, filesId);
+      else await ipc.deleteVault(path);
     } finally {
       // Re-read recents either way: the welcome screen mounted when the vault
       // closed above and read them while the folder still existed.
@@ -5476,8 +5489,8 @@ export const useStore = create<AppStore>((set, get) => ({
     armSyncGate();
     set({
       vault: v,
-      personalPins: readPersonalPins(v.path),
-      personalHomeDocId: readPersonalHome(v.path, get().homeSectionHidden),
+      personalPins: readPersonalPins(v.preferencesKey ?? v.path),
+      personalHomeDocId: readPersonalHome(v.preferencesKey ?? v.path, get().homeSectionHidden),
       homePickerOpen: false,
       homeLandingPending: true,
       homeNavigationPath: null,
@@ -5543,7 +5556,7 @@ export const useStore = create<AppStore>((set, get) => ({
     if (!target.orgId) throw new Error("This vault isn't synced, so there is nothing to restore it from.");
     // A missing folder comes back where it was; a vault that never had one
     // ("Start with an empty folder") gets a fresh folder under the vaults root.
-    const folder = target.path ?? (await freeVaultFolder(target.orgName));
+    const folder = (supportsDesktop && target.path) || (await freeVaultFolder(target.orgName));
     // A switch during that read would replace the prompt; binding a folder for the
     // superseded vault would point the Rust slot at the wrong folder.
     if (!target.stillCurrent()) return;
@@ -5556,7 +5569,7 @@ export const useStore = create<AppStore>((set, get) => ({
   locateVaultFolder: async () => {
     const target = folderRecoveryTarget(get);
     if (!target) return;
-    const picked = await ipc.pickFolder();
+    const picked = supportsDesktop ? await ipc.pickFolder() : await locateInFiles(target.orgId);
     if (!picked) return; // cancelled the native dialog — keep the prompt up
     // The native picker is the longest await in the app (the user browsing their
     // filesystem), so the prompt can be superseded or dismissed while it is open.

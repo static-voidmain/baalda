@@ -55,6 +55,9 @@ pub struct OpenTiming {
 pub struct VaultInfo {
     pub path: String,
     pub name: String,
+    #[cfg(target_os = "ios")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferences_key: Option<String>,
     /// The vault epoch (see `state::Inner::vault_epoch`) in effect for this
     /// info. For an open (`open_vault`, `pick_vault`, `create_vault`,
     /// `open_vault_in_root`) it is the epoch that open established, so the
@@ -91,6 +94,8 @@ pub fn vault_info(path: &Path, epoch: u64) -> VaultInfo {
     VaultInfo {
         path: path.to_string_lossy().to_string(),
         name,
+        #[cfg(target_os = "ios")]
+        preferences_key: None,
         epoch,
         timing: None,
     }
@@ -1477,6 +1482,16 @@ pub fn vault_root_state(
     inner: &Mutex<Inner>,
     expected_epoch: Option<u64>,
 ) -> AppResult<String> {
+    #[cfg(target_os = "ios")]
+    {
+        let state = inner.lock().unwrap();
+        crate::host::check_epoch(expected_epoch, state.vault_epoch)?;
+        if let Some(path) = &state.vault {
+            if crate::host::files_identity(path).ok().as_ref() != state.files_identity.as_ref() {
+                return Ok("missing".to_owned());
+            }
+        }
+    }
     let (vault, _) = require_vault_at(inner, expected_epoch)?;
     Ok(vault_root_state_of(&vault).to_string())
 }

@@ -5,6 +5,11 @@ import Tauri
 import UIKit
 
 private struct Binding: Decodable { let key: String; let google: Bool }
+private struct VaultMove: Decodable {
+    let source: String
+    let destination: String
+    let fileNumber: String
+}
 private struct Request: Decodable {
     let key: String
     let google: Bool
@@ -65,6 +70,59 @@ final class CloudDrive: Plugin, UIDocumentPickerDelegate {
                 return
             }
             self.baaldaSignIn.start(request, window: window, invoke: invoke)
+        }
+    }
+
+    // Files advertises this scheme, but a device can lack a handler. The
+    // in-app list and normal Files browsing work independently of this shortcut.
+    @objc func revealVaults(_ invoke: Invoke) throws {
+        DispatchQueue.main.async {
+            guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+                  var components = URLComponents(url: documents.appendingPathComponent("Baalda Vaults", isDirectory: true),
+                                                 resolvingAgainstBaseURL: false) else {
+                invoke.reject("Could not locate Baalda Vaults.")
+                return
+            }
+            components.scheme = "shareddocuments"
+            guard let url = components.url else { invoke.reject("Could not open Files."); return }
+            UIApplication.shared.open(url, options: [:]) { opened in
+                if opened { invoke.resolve(["opened": true]) }
+                else { invoke.reject("Open Files and browse to Baalda Vaults on this device.") }
+            }
+        }
+    }
+
+    // Serialize folder moves with manual cloud copies. Files providers can
+    // coordinate a concurrent edit, and moveItem refuses an occupied target.
+    @objc func moveVault(_ invoke: Invoke) throws {
+        let move = try invoke.parseArgs(VaultMove.self)
+        queue.async {
+            let source = URL(fileURLWithPath: move.source, isDirectory: true)
+            let target = URL(fileURLWithPath: move.destination, isDirectory: true)
+            var error: NSError?
+            var result: Result<Void, Error>?
+            let coordinator = NSFileCoordinator()
+            coordinator.coordinate(writingItemAt: source, options: .forMoving,
+                                   writingItemAt: target, options: [], error: &error) { from, to in
+                result = Result {
+                    let fm = FileManager.default
+                    let attributes = try fm.attributesOfItem(atPath: from.path)
+                    guard (attributes[.systemFileNumber] as? NSNumber)?.stringValue == move.fileNumber,
+                          attributes[.type] as? FileAttributeType == .typeDirectory,
+                          from.standardizedFileURL == source.standardizedFileURL,
+                          to.standardizedFileURL == target.standardizedFileURL else {
+                        throw failure("The vault changed in Files. Try again.")
+                    }
+                    try fm.moveItem(at: from, to: to)
+                    coordinator.item(at: from, didMoveTo: to)
+                }
+            }
+            do {
+                if let error { throw error }
+                guard let result else { throw failure("Could not coordinate the move in Files.") }
+                try result.get()
+                invoke.resolve(["moved": true])
+            } catch { invoke.reject(error.localizedDescription) }
         }
     }
 

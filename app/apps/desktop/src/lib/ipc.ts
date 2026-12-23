@@ -111,6 +111,8 @@ export function openVaultLabel(): string {
 export interface VaultInfo {
   path: string;
   name: string;
+  /** Device-local key retained across a Files rename or container update. */
+  preferencesKey?: string;
   /**
    * The Rust vault epoch this info belongs to (see `state::Inner::vault_epoch`).
    * Rust holds ONE global vault slot, so a vault-relative command resolves
@@ -334,7 +336,17 @@ export const clipboardClearIf = (expectedSha256: string) =>
 // ---- Vault ----------------------------------------------------------------
 
 export const pickVault = () => invoke<VaultInfo | null>("pick_vault");
-export const openVault = (path: string) => invoke<VaultInfo>("open_vault", { path });
+export const openVault = (path: string, filesId?: string) =>
+  invoke<VaultInfo>("open_vault", filesId ? { path, filesId } : { path });
+export interface FilesVault {
+  path: string;
+  id: string;
+  organizationId: string | null;
+}
+export const listFilesVaults = () => invoke<FilesVault[]>("list_files_vaults");
+export const revealFilesVaults = () => invoke<void>("reveal_files_vaults");
+export const renameFilesVault = ({ path, id }: FilesVault, name: string) =>
+  invoke<string>("rename_files_vault", { path, id, name });
 /** Opening was refused because another app (the command line) keeps the folder (Rust `sync_lock::FOLDER_IN_USE`). */
 export function isFolderInUse(e: unknown): boolean {
   return String(e).replace(/^Error:\s*/, "").startsWith("This folder is in use");
@@ -357,8 +369,8 @@ export const removeRecentVault = (path: string) =>
   invoke<void>("remove_recent_vault", { path });
 /** Move a local vault's folder (and all its notes) to the OS trash, then forget
  *  it from recents. Destructive — the on-disk files are the only copy. */
-export const deleteVault = (path: string) =>
-  invoke<void>("delete_vault", { path });
+export const deleteVault = (path: string, id?: string, organizationId?: string) =>
+  invoke<void>("delete_vault", { path, id, organizationId });
 /**
  * Membership ended: PERMANENTLY delete what a vault folder stamped with
  * `organizationId` registered or would sync (no Trash, no recovery copy), and

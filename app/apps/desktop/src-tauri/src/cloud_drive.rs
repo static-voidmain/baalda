@@ -40,7 +40,10 @@ pub async fn cloud_drive(
         return Err(AppError::new("Refresh the vault permissions before syncing"));
     }
 
-    let key = server_vault_id.unwrap_or_else(|| root.to_string_lossy().into_owned());
+    let key = match server_vault_id {
+        Some(id) => id,
+        None => crate::commands::ios_files::cloud_key(&app, &state, &root)?,
+    };
     let drive = &app.state::<Drive<tauri::Wry>>().0;
     let staging = tempfile::tempdir()?;
     let payload = if choose {

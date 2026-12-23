@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { supportsDesktop } from "../lib/platformCapabilities";
+import { filesLocation, showFilesVaults } from "../lib/filesVaults";
 import { useHoverMenu } from "./useHoverMenu";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { copyText } from "../lib/clipboard";
@@ -127,7 +129,7 @@ export function SidebarHeader() {
     <div
       ref={rootRef}
       className={`sidebar-header${switching ? " is-switching" : ""}`}
-      data-tauri-drag-region="deep"
+      data-tauri-drag-region={supportsDesktop ? "deep" : undefined}
     >
       {/* The vault's tile spans both lines (name + path), like the cards in
           the switcher it opens; it is a second handle for the same menu. */}
@@ -204,14 +206,19 @@ export function SidebarHeader() {
               passing over it on the way to the menu keeps a hover preview up. */}
           <div
             className="vault-line"
-            title={vault.path}
+            title={supportsDesktop ? vault.path : filesLocation}
             onPointerEnter={cancelHoverClose}
             onPointerLeave={scheduleHoverClose}
           >
             {/* The path is the one thing that is genuinely still the OLD vault's
                 while switching — the folder hasn't swapped yet. Say so rather than
                 showing a path that contradicts the name above it. */}
-            <span
+            {!supportsDesktop ? (
+              <button type="button" className="vault-path-copy" disabled={!!switching}
+                onClick={() => { closeMenu(); showFilesVaults(); }}>
+                <span className="vault-path">{rootMissing ? "Locate in Files…" : "Vaults in Files"}</span>
+              </button>
+            ) : <span
               className="vault-path-copy"
               role="button"
               tabIndex={switching ? -1 : 0}
@@ -241,7 +248,7 @@ export function SidebarHeader() {
                   <path d="m3 8 3 3 7-7" />
                 </svg>
               )}
-            </span>
+            </span>}
           </div>
         </div>
         {/* Anchored to the tile + name block, so it opens right under it. */}
