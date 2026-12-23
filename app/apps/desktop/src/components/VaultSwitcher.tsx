@@ -21,6 +21,8 @@ import {
 import { useLocalFolderClasses, useLocalVaults, useRecentVaults } from "./useVaultLists";
 import { visibleFolders } from "../lib/vault/vaultList";
 import { MenuIcon } from "./MenuIcon";
+import { showFilesVaults } from "../lib/filesVaults";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import { PeopleLimitNotice, peopleLimitKind } from "./PeopleLimitNotice";
 
 // DiceBear is heavy; the tile paints its initial until the glyph chunk lands.
@@ -225,6 +227,13 @@ export function VaultSwitcherPopover({
 
       <div className="menu-sep" />
       <NewVaultItem onDone={onClose} />
+      {!supportsDesktop && (
+        <ActionRow
+          icon={<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />}
+          label="Vaults in Files"
+          onClick={() => { onClose(); showFilesVaults(); }}
+        />
+      )}
       {signedIn && <JoinVaultItem onDone={onClose} />}
       {/* The vault list lives in Account Settings → Vaults. Signed out there is
           no account page; Vault Settings keeps the list for local folders. */}

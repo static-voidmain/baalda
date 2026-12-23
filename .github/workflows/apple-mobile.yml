@@ -54,9 +54,12 @@ jobs:
           cache-dependency-path: app/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: rustup target add ${{ matrix.rust }}
-      - name: Check sign-in and synchronization rules
+      - name: Check mobile features, Files, sign-in and synchronization
         run: |
-          pnpm exec vitest run src/lib/__tests__/cloudDrive.test.ts src/lib/auth/__tests__/authManager.test.ts
+          pnpm exec vitest run src/lib/__tests__/cloudDrive.test.ts src/lib/auth/__tests__/authManager.test.ts \
+            src/lib/__tests__/platformCapabilities.test.ts src/__tests__/filesVaults.test.ts \
+            src/__tests__/mobileDashboards.test.ts src/__tests__/mobileSystem.test.ts \
+            src/components/__tests__/appleMobileAi.test.ts
           swiftc src-tauri/cloud-drive/ios/Sources/TransferDirection.swift src-tauri/cloud-drive/tests/main.swift -o "$RUNNER_TEMP/cloud-rules"
           "$RUNNER_TEMP/cloud-rules"
       - name: Configure Google Drive
@@ -70,6 +73,8 @@ jobs:
           pnpm exec tauri ios build --ci --target aarch64-sim --no-sign --archive-only
           archive_app=$(find src-tauri/gen/apple/build -name Baalda.app -type d -print -quit)
           test -d "$archive_app"
+          test "$(plutil -extract UIFileSharingEnabled raw -o - "$archive_app/Info.plist")" = true
+          test "$(plutil -extract LSSupportsOpeningDocumentsInPlace raw -o - "$archive_app/Info.plist")" = true
           xcrun vtool -show-build "$archive_app/Baalda" | grep -q 'platform IOSSIMULATOR'
           codesign --verify --strict "$archive_app"
           xcrun otool -l "$archive_app/Baalda" | grep 'sectname __entitlements'

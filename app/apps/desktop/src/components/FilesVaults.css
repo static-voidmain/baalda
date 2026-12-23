@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+.files-vaults.modal-backdrop { z-index: 1200; }
+.files-vaults .modal { width: 480px; max-height: 80vh; overflow-y: auto; }
+.files-vaults .modal-header { align-items: center; margin-bottom: 0; }
+.files-vaults p { margin: 10px 0; color: var(--text-secondary); line-height: 1.5; overflow-wrap: anywhere; }
+.files-vaults button { min-height: 44px; }
+.files-vaults form { margin-top: 20px; }
+.files-vaults input { display: block; width: 100%; margin: 8px 0; font-size: 16px; }
+.files-vault-row, .files-vault-actions { display: flex; align-items: center; gap: 12px; padding: 5px 0; }
+.files-vault-row { border-top: 1px solid var(--border); }
+.files-vault-actions { justify-content: flex-end; }
+.files-vault-open { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; font-weight: 600; }
+.files-vault-open small { display: block; color: var(--text-secondary); }
+.files-vaults .danger, .files-vaults .error { color: var(--danger, #c63a38); }

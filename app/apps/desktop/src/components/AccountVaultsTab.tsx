@@ -9,6 +9,8 @@
 import { Fragment, useEffect, useState } from "react";
 import { ApiError, type BillingUsage, type MyBillingAccount, type OrgBilling } from "../lib/api";
 import { toast } from "../lib/toast";
+import { filesLocation, showFilesVaults } from "../lib/filesVaults";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import { folderErrorText } from "../lib/vault/folderErrors";
 import { authManager } from "../lib/auth/authManager";
 import { classifyLimitError, type LimitKind, limitFromError } from "../lib/billing";
@@ -391,7 +393,8 @@ export function AccountVaultsTab({ onRequestSignIn }: { onRequestSignIn?: () => 
       label: "Delete vault",
       danger: true,
       separated: true,
-      title: "Delete this vault: moves its folder and all its notes to the Trash",
+      title: supportsDesktop ? "Delete this vault: moves its folder and all its notes to the Trash"
+        : "Move this folder and its notes to Deleted Vaults in Files",
       onSelect: () => {
         setActionError(null);
         setConfirmDeleteLocal({ path, name });
@@ -460,6 +463,7 @@ export function AccountVaultsTab({ onRequestSignIn }: { onRequestSignIn?: () => 
   };
 
   const openExisting = async () => {
+    if (!supportsDesktop) return showFilesVaults();
     if (busy) return;
     setBusy(true);
     setActionError(null);
@@ -768,7 +772,7 @@ export function AccountVaultsTab({ onRequestSignIn }: { onRequestSignIn?: () => 
         name={labels.name}
         letter={labels.letter}
         path={r.path}
-        shortPath={shortFolderPath(r.path)}
+        shortPath={supportsDesktop ? shortFolderPath(r.path) : filesLocation}
         isCurrent={isCurrent}
         busy={busy}
         signedIn={!!session}
@@ -824,7 +828,7 @@ export function AccountVaultsTab({ onRequestSignIn }: { onRequestSignIn?: () => 
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
             </svg>
-            <span>Open folder</span>
+            <span>{supportsDesktop ? "Open folder" : "Vaults in Files"}</span>
           </AsyncButton>
           {session && (
             <>
@@ -1101,7 +1105,7 @@ export function AccountVaultsTab({ onRequestSignIn }: { onRequestSignIn?: () => 
                       ...(isCurrent ? [{ text: "Current", tone: "open" as const }] : []),
                       missing
                         ? { text: CARD_FOLDER_MISSING, tone: "danger" as const }
-                        : { text: shortFolderPath(r.path) },
+                        : { text: supportsDesktop ? shortFolderPath(r.path) : "Baalda Vaults · On this device" },
                     ];
                     // Like a synced card: the card opens its page, Switch switches.
                     const open = () => setPagePath(r.path);
@@ -1176,7 +1180,8 @@ export function AccountVaultsTab({ onRequestSignIn }: { onRequestSignIn?: () => 
 
           {actionError && !errorInDialog && <div className="auth-error">{actionError}</div>}
 
-          {session && (
+          {!supportsDesktop && <SettingsFoot>{filesLocation}</SettingsFoot>}
+          {supportsDesktop && session && (
             <SettingsFoot>
             <div className="vaults-root">
               <span className="vaults-root-label">New vaults are created in</span>
@@ -1264,7 +1269,7 @@ export function AccountVaultsTab({ onRequestSignIn }: { onRequestSignIn?: () => 
         >
           <p>
             Every note, folder and attachment in this vault is deleted for
-            everyone, and this device's folder moves to the Trash. This can't
+            everyone, and this device's folder moves to {supportsDesktop ? "the Trash" : "Deleted Vaults in Files"}. This can't
             be undone.
           </p>
           {actionError && <div className="auth-error">{actionError}</div>}
@@ -1278,7 +1283,7 @@ export function AccountVaultsTab({ onRequestSignIn }: { onRequestSignIn?: () => 
           onCancel={() => setConfirmDeleteLocal(null)}
           onConfirm={() => deleteLocalFiles(confirmDeleteLocal.path)}
         >
-          <p>This vault's folder and all its notes move to the Trash.</p>
+          <p>This vault's folder and all its notes move to {supportsDesktop ? "the Trash" : "Deleted Vaults in Files"}.</p>
           {actionError && <div className="auth-error">{actionError}</div>}
         </ConfirmDialog>
       )}
@@ -1306,7 +1311,7 @@ export function AccountVaultsTab({ onRequestSignIn }: { onRequestSignIn?: () => 
           </p>
           <p>
             Every note, folder and attachment in this vault is deleted for
-            everyone, and this device's folder moves to the Trash. That part
+            everyone, and this device's folder moves to {supportsDesktop ? "the Trash" : "Deleted Vaults in Files"}. That part
             can't be undone.
           </p>
           {actionError && <div className="auth-error">{actionError}</div>}

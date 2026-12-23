@@ -1,6 +1,29 @@
 # Baalda on iPhone and iPad
 
-The iOS 15+ and iPadOS 15+ target shares the desktop editor, Rust vault storage, and Baalda team sync. It stores the active vault in the app sandbox. Vault settings → Import and export → Cloud vault sync connects a separate cloud copy.
+The iOS 15+ and iPadOS 15+ target shares the desktop editor, Rust vault storage, and Baalda team sync.
+
+## Manage vaults in Files
+
+1. Choose **New vault** in Baalda. Tap **Vaults in Files → Show in Files** to jump to the folder. If the device cannot open the shortcut, browse to **Files → Browse → On My iPad** (or **On My iPhone**) **→ Baalda → Baalda Vaults**.
+2. To open an existing folder, put it directly under **Baalda Vaults** in Files. Choose **Open existing** on the welcome screen or **Vaults in Files** in the sidebar. Opening a folder leaves its contents in place. An empty folder stays empty.
+3. Use **Vaults in Files** to rename a local vault or move it to **Baalda → Deleted Vaults**. To restore it, move the entire folder back to **Baalda Vaults** in Files and reopen it. Deleted Vaults is an ordinary folder on this device. Baalda never empties it automatically. Deleting directly in Files follows the system's own recovery rules.
+
+Keep the **Baalda Vaults** parent folder and hidden `.context` data intact. Finish editing before moving a folder, and avoid simultaneous edits of the same note in different apps. Move the whole folder when renaming. A copied folder has a new filesystem identity and may still contain the original team sync stamp. Keep only one live copy per team vault. Renaming its local folder does not rename the team on the server. Removing the app can also remove its local vaults.
+
+Existing installs already use `Documents/Baalda Vaults`. The update exposes that directory in place through [UIFileSharingEnabled](https://developer.apple.com/documentation/bundleresources/information-property-list/uifilesharingenabled) and [LSSupportsOpeningDocumentsInPlace](https://developer.apple.com/documentation/bundleresources/information-property-list/lssupportsopeningdocumentsinplace). Files can access the app's Documents directory, including local copies of team content. Account credentials stay in Keychain and app settings stay under Library. The settings track local directory identities across renames and container changes. If a folder was moved before its first launch on this version, select it again in **Vaults in Files**.
+
+The live folder is inside the app's own Documents directory. **Show in Files** asks [UIKit to open a URL](https://developer.apple.com/documentation/uikit/uiscene/open%28_%3Aoptions%3Acompletionhandler%3A%29) using the Files app's `shareddocuments` scheme. Availability of this shortcut depends on the OS. The in-app folder list works independently. The [system folder picker and security-scoped access](https://developer.apple.com/documentation/uikit/providing-access-to-directories) are used for a separate provider copy. **Cloud vault sync → Sync now** remains a manual transfer. Do not choose the live folder as its own backup.
+
+## Mobile feature support
+
+| Area | Available on iPhone and iPad | Desktop only |
+| --- | --- | --- |
+| Vaults | Files, local Markdown, Baalda team sync, manual iCloud Drive and Google Drive copies | Arbitrary managed root, open by absolute path, Finder or Explorer actions |
+| AI and Skills | Remote MCP connection details, server agent accounts and tokens, team Skills catalog and ZIP import | Local Codex or Claude execution, agent detection, local Skills installation and deployment, CLI background sync |
+| Home and dashboards | Personal and shared Home, local HTML dashboards, regular browser links | Embedded external link dashboards and their creation tools, local agent runner |
+| System | System authentication, device clipboard, app version information | Desktop updater, window and global zoom controls, native desktop folder import and export |
+
+Desktop-only controls and startup calls are disabled on mobile. Existing shared settings and link files remain available to desktop clients.
 
 ## Download and install
 

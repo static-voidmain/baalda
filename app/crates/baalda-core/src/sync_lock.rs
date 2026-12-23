@@ -348,6 +348,8 @@ fn beat(root: &Path, app: LockApp, mine: &LockInfo) -> AppResult<Beat> {
 
 /// Take the folder and keep it: [`acquire`] plus the heartbeat thread.
 pub fn hold(root: &Path, app: LockApp, sink: Sink) -> AppResult<HeldLock> {
+    #[cfg(target_os = "ios")]
+    let identity = crate::host::files_identity(root)?;
     let info = acquire(root, app)?;
     let stop = Arc::new(AtomicBool::new(false));
     let (t_root, t_mine, t_stop) = (root.to_path_buf(), info.clone(), stop.clone());
@@ -364,6 +366,10 @@ pub fn hold(root: &Path, app: LockApp, sink: Sink) -> AppResult<HeldLock> {
                 continue;
             }
             waited = Duration::ZERO;
+            #[cfg(target_os = "ios")]
+            if crate::host::files_identity(&t_root).ok().as_ref() != Some(&identity) {
+                return;
+            }
             match beat(&t_root, app, &t_mine) {
                 Ok(Beat::Kept) => {}
                 Ok(Beat::Lost(holder)) => {

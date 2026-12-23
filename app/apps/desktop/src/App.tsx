@@ -673,7 +673,7 @@ function VaultFolderPrompt() {
         <path d="M3 7a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.6.8l.9 1.2a2 2 0 0 0 1.6.8H19a2 2 0 0 1 2 2" />
         <path d="M3 10h16.5a2 2 0 0 1 1.95 2.46l-1.1 5A2 2 0 0 1 18.4 19H5a2 2 0 0 1-2-2z" />
       </svg>
-      <span>{missing ? LOCATE_FOLDER : "Open a folder…"}</span>
+      <span>{!supportsDesktop ? "Locate in Files…" : missing ? LOCATE_FOLDER : "Open a folder…"}</span>
     </AsyncButton>
   );
   const emptyBtn = (

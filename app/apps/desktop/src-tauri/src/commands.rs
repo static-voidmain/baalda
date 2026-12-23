@@ -62,6 +62,9 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+#[cfg(any(target_os = "ios", all(test, unix)))]
+pub mod ios_files;
+
 
 
 
@@ -98,6 +101,9 @@ pub struct AppConfig {
     /// same migration pattern as `last_vault` → `recent_vaults` above.
     #[serde(default, alias = "workspace_root")]
     vaults_root: Option<String>,
+    #[cfg(any(target_os = "ios", all(test, unix)))]
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    ios_folders: HashMap<String, ios_files::Folder>,
 }
 
 // ---- helpers --------------------------------------------------------------
@@ -279,6 +285,8 @@ fn open_vault_inner(app: &AppHandle, state: &State<AppState>, path: PathBuf) -> 
 }
 
 fn open_vault_impl(app: &AppHandle, state: &State<AppState>, path: PathBuf) -> AppResult<VaultInfo> {
+    #[cfg(target_os = "ios")]
+    ios_files::check_open(&default_vaults_root(app)?, &path)?;
     crate::folder_safety::check_vault_folder(&path, app.path().home_dir().ok().as_deref())?;
     if !path.is_dir() {
         return Err(AppError::new(format!(
@@ -304,6 +312,12 @@ fn open_vault_impl(app: &AppHandle, state: &State<AppState>, path: PathBuf) -> A
     let mut info = vault_info(&path, epoch);
     // Preserve other config keys (e.g. server_url) when updating recents.
     let mut cfg = read_config(app, state);
+    #[cfg(target_os = "ios")]
+    {
+        cfg.follow_moves(&default_vaults_root(app)?)?;
+        cfg.track_folder(&path, None)?;
+        info.preferences_key = cfg.ios_folders.get(&info.path).map(|f| f.cloud_key.clone());
+    }
     cfg.last_vault = Some(info.path.clone()); // kept for back-compat
     // Move this vault to the front of the recents list (dedup by path), stamp
     // the open time, and cap the list length.
@@ -369,7 +383,14 @@ pub async fn open_vault(
     app: AppHandle,
     state: State<'_, AppState>,
     path: String,
+    files_id: Option<String>,
 ) -> AppResult<VaultInfo> {
+    #[cfg(not(target_os = "ios"))]
+    let _ = files_id;
+    #[cfg(target_os = "ios")]
+    if let Some(id) = files_id {
+        ios_files::check_local(Path::new(&path), &id)?;
+    }
     open_vault_inner(&app, &state, PathBuf::from(path))
 }
 
@@ -382,6 +403,12 @@ pub async fn get_last_vault(
     state: State<'_, AppState>,
 ) -> AppResult<Option<VaultInfo>> {
     let cfg = read_config(&app, &state);
+    #[cfg(target_os = "ios")]
+    let cfg = {
+        let mut cfg = cfg;
+        cfg.follow_moves(&default_vaults_root(&app)?)?;
+        cfg
+    };
     let epoch = state.inner.lock().unwrap().vault_epoch;
     Ok(cfg.last_vault.and_then(|p| {
         let path = PathBuf::from(p);
@@ -397,6 +424,8 @@ pub async fn get_recent_vaults(
     state: State<'_, AppState>,
 ) -> AppResult<Vec<RecentVault>> {
     let mut cfg = read_config(&app, &state);
+    #[cfg(target_os = "ios")]
+    cfg.follow_moves(&default_vaults_root(&app)?)?;
 
     // One-time migration: fold a legacy single last_vault into the list.
     if cfg.recent_vaults.is_empty() {
@@ -414,6 +443,7 @@ pub async fn get_recent_vaults(
 
     // Drop entries whose folder has since been moved/deleted; persist if changed.
     if prune_missing_recents(&mut cfg.recent_vaults) {
+        #[cfg(not(target_os = "ios"))]
         let _ = write_config(&app, &state, &cfg);
     }
 
@@ -536,6 +566,11 @@ fn release_if_open(state: &AppState, dir: &Path) {
             return;
         }
         inner.vault = None;
+        #[cfg(target_os = "ios")]
+        {
+            inner.files_identity = None;
+            inner.lock.take();
+        }
         (inner.watcher.take(), inner.index.take())
     };
     // Dropped outside the lock: the watcher's drop joins its threads, which
@@ -554,8 +589,14 @@ pub async fn delete_vault(
     app: AppHandle,
     state: State<'_, AppState>,
     path: String,
+    id: Option<String>,
+    organization_id: Option<String>,
 ) -> AppResult<()> {
+    #[cfg(not(target_os = "ios"))]
+    let _ = (id, organization_id);
     let dir = PathBuf::from(&path);
+    #[cfg(target_os = "ios")]
+    ios_files::check_path(&default_vaults_root(&app)?, &dir)?;
     // Already gone (trashed by hand, or a synced vault's folder never made
     // here): nothing to trash, but still forget it everywhere below.
     let missing = !dir.exists();
@@ -567,6 +608,11 @@ pub async fn delete_vault(
     if dir.parent().is_none() {
         return Err(AppError::new("refusing to delete a filesystem root"));
     }
+    #[cfg(target_os = "ios")]
+    if !missing {
+        ios_files::move_folder(&app, &state, &dir, None, id.as_deref(), organization_id.as_deref()).await?;
+    }
+    #[cfg(not(target_os = "ios"))]
     if !missing {
         release_if_open(&state, &dir);
         // Off the async runtime: the retry sleeps between attempts.
@@ -925,6 +971,12 @@ pub async fn create_vault(
     let dir = free_vault_dir(Path::new(&parent), name)
         .ok_or_else(|| AppError::new("a folder with that name already exists"))?;
     crate::folder_safety::check_vault_folder(&dir, app.path().home_dir().ok().as_deref())?;
+    #[cfg(target_os = "ios")]
+    {
+        ios_files::check_path(&default_vaults_root(&app)?, &dir)?;
+        std::fs::create_dir(&dir).map_err(io_ctx("create the folder", &dir))?;
+    }
+    #[cfg(not(target_os = "ios"))]
     std::fs::create_dir_all(&dir).map_err(io_ctx("create the folder", &dir))?;
     open_vault_inner(&app, &state, dir)
 }
@@ -997,13 +1049,30 @@ impl AppConfig {
         if self.vaults_root.as_deref().is_some_and(|p| is_managed_root(Path::new(p))) {
             self.vaults_root = Some(current_root.to_string_lossy().into_owned());
         }
+        #[cfg(unix)]
+        let mut legacy = Vec::new();
         for path in self.last_vault.iter_mut().chain(self.recent_vaults.iter_mut().map(|v| &mut v.path)) {
             let saved = Path::new(path);
             if let (Some(parent), Some(name)) = (saved.parent(), saved.file_name()) {
                 if is_managed_root(parent) {
+                    #[cfg(unix)]
+                    if !self.ios_folders.contains_key(path) {
+                        legacy.push((current_root.join(name), path.clone()));
+                    }
                     *path = current_root.join(name).to_string_lossy().into_owned();
                 }
             }
+        }
+        #[cfg(unix)]
+        {
+            self.ios_folders = self.ios_folders.into_iter().filter_map(|(path, folder)| {
+                let name = Path::new(&path).file_name()?;
+                Some((current_root.join(name).to_string_lossy().into_owned(), folder))
+            }).collect();
+            for (path, key) in legacy {
+                let _ = self.track_folder(&path, Some(key));
+            }
+            let _ = self.follow_moves(current_root);
         }
         self
     }
@@ -1067,6 +1136,10 @@ pub async fn get_vaults_root(
     state: State<'_, AppState>,
 ) -> AppResult<String> {
     let home = app.path().home_dir().ok();
+    #[cfg(target_os = "ios")]
+    let stored = read_config(&app, &state).vaults_root.map(PathBuf::from)
+        .filter(|r| Some(r) == default_vaults_root(&app).ok().as_ref());
+    #[cfg(not(target_os = "ios"))]
     let stored = read_config(&app, &state)
         .vaults_root
         .map(PathBuf::from)
@@ -1260,6 +1333,8 @@ pub async fn open_vault_in_root(
     create: Option<bool>,
 ) -> AppResult<VaultInfo> {
     let folder = PathBuf::from(&path);
+    #[cfg(target_os = "ios")]
+    ios_files::check_path(&default_vaults_root(&app)?, &folder)?;
     // Before any mkdir: a picked home folder (or Desktop/Documents/Downloads
     // itself) is refused with a sentence the UI shows as-is.
     crate::folder_safety::check_vault_folder(&folder, app.path().home_dir().ok().as_deref())?;
@@ -1268,12 +1343,16 @@ pub async fn open_vault_in_root(
         // here with the folder the user picked, "Start with an empty folder"
         // with one under the vaults root) — so this is the first of the three
         // places #128 could have been failing, and it now says which.
+        #[cfg(target_os = "ios")]
+        std::fs::create_dir(&folder).map_err(io_ctx("create the folder", &folder))?;
+        #[cfg(not(target_os = "ios"))]
         std::fs::create_dir_all(&folder).map_err(io_ctx("create the folder", &folder))?;
     } else if !folder.is_dir() {
         return Err(AppError::new(format!(
             "Couldn't find the vault folder {path} — it may have been moved, renamed or deleted"
         )));
     }
+    #[cfg(not(target_os = "ios"))]
     if let Some(root) = read_config(&app, &state).vaults_root {
         repoint_current(Path::new(&root), &folder);
     }

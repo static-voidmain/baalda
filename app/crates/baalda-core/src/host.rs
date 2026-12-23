@@ -15,6 +15,10 @@ pub use crate::cmd::VAULT_MISMATCH;
 #[derive(Default)]
 pub struct Inner {
     pub vault: Option<PathBuf>,
+    /// Files can replace an open folder while the app is suspended. A path
+    /// alone must never authorize writes into the replacement.
+    #[cfg(target_os = "ios")]
+    pub files_identity: Option<String>,
     pub index: Option<Arc<Mutex<Index>>>,
     pub watcher: Option<VaultWatcher>,
     /// Monotonic counter bumped on EVERY vault open. There is one vault slot,
@@ -27,6 +31,17 @@ pub struct Inner {
     pub lock_app: crate::sync_lock::LockApp,
     /// The open vault's folder lock; dropping it releases the folder.
     pub lock: Option<crate::sync_lock::HeldLock>,
+}
+
+#[cfg(unix)]
+pub fn files_identity(path: &std::path::Path) -> AppResult<String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_dir() {
+        return Err(AppError::new("Expected a vault folder, not a link or file."));
+    }
+    let birth = meta.created()?.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    Ok(format!("{}:{}", meta.ino(), birth.as_nanos()))
 }
 
 /// Reject a command whose caller pinned a different vault epoch than the one
@@ -55,6 +70,10 @@ pub fn require_vault_at(
         .vault
         .clone()
         .ok_or_else(|| AppError::new("no vault is open"))?;
+    #[cfg(target_os = "ios")]
+    if files_identity(&vault).ok().as_ref() != inner.files_identity.as_ref() {
+        return Err(AppError::new(format!("{VAULT_MISMATCH}: vault moved in Files")));
+    }
     let index = inner
         .index
         .clone()
@@ -90,6 +109,8 @@ pub struct OpenedVault {
 /// start its watcher, reconcile the index in the background and publish it
 /// under a new epoch. The caller checks the folder is one it may open first.
 pub fn open_vault(inner: &Mutex<Inner>, path: PathBuf, sink: Sink) -> AppResult<OpenedVault> {
+    #[cfg(target_os = "ios")]
+    let identity = files_identity(&path)?;
     if !path.is_dir() {
         return Err(AppError::new(format!(
             "Couldn't open the folder {}: it isn't a folder (it may have been moved, renamed or deleted)",
@@ -221,6 +242,8 @@ pub fn open_vault(inner: &Mutex<Inner>, path: PathBuf, sink: Sink) -> AppResult<
         let _ = ready_rx.recv();
 
         inner.vault = Some(path.clone());
+        #[cfg(target_os = "ios")]
+        { inner.files_identity = Some(identity); }
         inner.index = Some(index);
         inner.watcher = Some(watcher); // replaces & drops any previous watcher
         inner.lock = Some(held); // releases the previous vault's lock

@@ -46,6 +46,8 @@ targets:
               - UISceneConfigurationName: TaoScene
                 UISceneDelegateClassName: TaoSceneDelegate
         LSRequiresIPhoneOS: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UIFileSharingEnabled: true
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:

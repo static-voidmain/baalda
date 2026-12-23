@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import type { VaultInfo, RecentVault } from "../lib/ipc";
 import * as ipc from "../lib/ipc";
+import { filesLocation, showFilesVaults } from "../lib/filesVaults";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import {
   createVaultWithStart,
   readOrgVaults,
@@ -262,6 +264,7 @@ export function VaultPicker() {
 
   // "Open existing": native folder picker → open the chosen vault.
   async function pickExisting() {
+    if (!supportsDesktop) return showFilesVaults();
     setBusy(true);
     setError(null);
     try {
@@ -541,7 +544,7 @@ export function VaultPicker() {
           disabled={busy}
           aria-busy={opening === e.key || undefined}
           onClick={() => void openEntry(e)}
-          title={e.path ?? e.name}
+          title={supportsDesktop ? e.path ?? e.name : e.name}
         >
           <span className="recent-name">{e.name}</span>
           {/* The card the user clicked reports for itself. A single shared `busy`
@@ -562,7 +565,7 @@ export function VaultPicker() {
             {opening === e.key
               ? "Opening…"
               : e.path
-                ? tidyPath(e.path)
+                ? supportsDesktop ? tidyPath(e.path) : "Baalda Vaults · On this device"
                 : "Not on this device yet"}
           </span>
         </button>
@@ -590,7 +593,7 @@ export function VaultPicker() {
       {/* The main app is draggable by its two header rows; this screen has no
           chrome of its own, so without a strip here the window couldn't be
           moved at all before a vault is open. */}
-      <div className="titlebar-drag" data-tauri-drag-region />
+      {supportsDesktop && <div className="titlebar-drag" data-tauri-drag-region />}
       {/* Ambient aurora — three blurred color fields drifting very slowly. */}
       {!reduceMotion && (
         <div className="aurora" aria-hidden="true">
@@ -731,8 +734,8 @@ export function VaultPicker() {
                   placeholder="Untitled Vault"
                   spellCheck={false}
                 />
-                <p className="new-vault-loc" title={newParent ?? undefined}>
-                  in <code>{tidyPath(newParent ?? "")}</code>
+                <p className="new-vault-loc" title={supportsDesktop ? newParent ?? undefined : undefined}>
+                  in <code>{supportsDesktop ? tidyPath(newParent ?? "") : filesLocation}</code>
                 </p>
                 <div className="new-vault-buttons">
                   <button
@@ -854,7 +857,7 @@ export function VaultPicker() {
             animate={{ opacity: 1, y: 0 }}
             transition={reveal(REVEAL_DELAY + 0.3)}
           >
-            A vault is any folder of <code>.md</code> files.{" "}
+            {!supportsDesktop ? filesLocation : <>A vault is any folder of <code>.md</code> files.{" "}
             <button
               type="button"
               className="linkish"
@@ -863,7 +866,7 @@ export function VaultPicker() {
               onClick={() => setPathOpen((v) => !v)}
             >
               Open by path
-            </button>
+            </button></>}
           </motion.p>
         )}
 
