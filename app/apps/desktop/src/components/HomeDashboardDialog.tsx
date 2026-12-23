@@ -10,6 +10,7 @@ import {
 import { dashboardPath } from "../lib/dashboard/bridge";
 import { internetShortcut } from "../lib/dashboard/links";
 import { detectInstalledAgents, type InstalledAgent } from "../lib/dashboard/agent";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import { requestDashboardAgent } from "../lib/dashboard/agentLaunch";
 import "./HomeDashboardDialog.css";
 import { VaultDashboardsTab } from "./VaultDashboardsTab";
@@ -254,14 +255,15 @@ export function HomeDashboardDialog() {
   const fieldId = useId();
   useEffect(() => {
     const open = (event: Event) => {
+      const nextKind =
+        (event as CustomEvent).detail?.kind === "link" ? "link" : "html";
+      if (nextKind === "link" && !supportsDesktop) return;
       const current = useStore.getState().vault;
       if (!current || busyRef.current) return;
       ++generation.current;
       useStore.setState({ homePickerOpen: false });
       epoch.current = current.epoch;
       previousFocus.current = document.activeElement as HTMLElement;
-      const nextKind =
-        (event as CustomEvent).detail?.kind === "link" ? "link" : "html";
       setKind(nextKind);
       setConfiguring(!!(event as CustomEvent).detail?.templateId || nextKind === "link");
       setManage((event as CustomEvent).detail?.manage === true);
@@ -282,7 +284,7 @@ export function HomeDashboardDialog() {
     return () => window.removeEventListener("baalda:new-dashboard", open);
   }, []);
   useEffect(() => {
-    if (!kind) return;
+    if (!supportsDesktop || !kind) return;
     let cancelled = false;
     void detectInstalledAgents().then((installed) => {
       if (!cancelled) setAgents(installed.filter((agent) => agent.runnable));
@@ -527,12 +529,12 @@ export function HomeDashboardDialog() {
           <>
             <p className="dashboard-dialog-description">
               <strong>{created}</strong> is an ordinary file in your vault.{" "}
-              {kind === "html"
+              {supportsDesktop && (kind === "html"
                 ? "Ask your agent to replace the examples using your notes."
-                : "Share and pin it like any note. Some sites open in your browser."}
+                : "Share and pin it like any note. Some sites open in your browser.")}
             </p>
             <div className="dashboard-dialog-footer">
-              {agents?.map((agent) => (
+              {supportsDesktop && agents?.map((agent) => (
                 <button key={agent.agent} type="button" className="secondary" disabled={busy}
                   onClick={() => {
                     const expectedEpoch = epoch.current;
@@ -544,7 +546,7 @@ export function HomeDashboardDialog() {
                   Update with {agent.agent === "claude" ? "Claude" : "Codex"}
                 </button>
               ))}
-              {agents?.length === 0 && kind === "html" && (
+              {supportsDesktop && agents?.length === 0 && kind === "html" && (
                 <button
                   type="button"
                   className="secondary"
@@ -585,7 +587,11 @@ export function HomeDashboardDialog() {
           <>
             <p className="dashboard-dialog-description">
               {kind === "html"
-                ? configuring ? "Give your dashboard a name and choose where to save it." : "Choose an original dashboard design. Preview it, then let Claude or Codex connect it to your vault."
+                ? configuring
+                  ? "Give your dashboard a name and choose where to save it."
+                  : supportsDesktop
+                    ? "Choose an original dashboard design. Preview it, then let Claude or Codex connect it to your vault."
+                    : "Preview a dashboard design and save it in your vault."
                 : "Save a link to a dashboard or artifact in your vault."}
             </p>
             {kind === "html" && !configuring && (

@@ -30,6 +30,7 @@ import {
   vaultLimitReason,
 } from "../lib/billing";
 import * as ipc from "../lib/ipc";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import { requestTurnOnSyncAfterAuth, useStore } from "../store";
 import { MembersAccessTab, prefetchRoster } from "./MembersAccessTab";
 import { AsyncButton } from "./AsyncButton";
@@ -2093,8 +2094,6 @@ function ImportExportTab() {
     }
   }
 
-  const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const cloud = (choose: boolean) => run("cloud", async () => {
     const result = await syncCloudDrive(choose, googleDrive);
     if (choose) return result.selected ? "Cloud folder connected." : null;
@@ -2136,7 +2135,7 @@ function ImportExportTab() {
   return (
     <div className="io-tab">
       <div className="io-list">
-        {appleMobile && <div className="io-row cloud-sync-row">
+        {!supportsDesktop && <div className="io-row cloud-sync-row">
           <span className="io-text">Cloud vault sync
             <small>People with access to the cloud folder can read its copies.</small>
           </span>
@@ -2162,7 +2161,7 @@ function ImportExportTab() {
             {busy === "files" ? "Importing…" : "Choose files…"}
           </button>
         </div>
-        {!appleMobile && <>
+        {supportsDesktop && <>
         <div className="io-row">
           <span className="io-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M12 10v6M9 13l3 3 3-3" /></svg>

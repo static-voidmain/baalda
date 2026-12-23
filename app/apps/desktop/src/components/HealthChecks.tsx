@@ -14,6 +14,7 @@
    fifteen: "no case collisions" is information, and a page that hides its
    passes cannot be trusted to have run them. */
 import { useEffect, useRef, useState } from "react";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import {
   CHECK_GROUP_LABELS,
   checkRows,
@@ -375,7 +376,7 @@ function CheckBadge({ def, state }: { def: CheckRow["def"]; state: CheckState })
  * check whose items it could not delete.
  */
 function CheckActions({ row, handlers }: { row: CheckRow; handlers: HealthHandlers }) {
-  const plans = checkActionPlans(row);
+  const plans = checkActionPlans(row).filter((plan) => supportsDesktop || plan.action !== "export-all");
   if (plans.length === 0) return null;
   const run = handlers.checkRuns[row.def.id] ?? null;
   const busy = run?.running === true;
@@ -489,6 +490,7 @@ function ItemAction({
         </button>
       );
     case "reveal":
+      if (!supportsDesktop) return null;
       return (
         <AsyncButton className="ghost-pill sm" onClick={() => actions.reveal(item.path)}>
           Reveal

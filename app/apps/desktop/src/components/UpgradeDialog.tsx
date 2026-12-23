@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import { exitThen } from "../lib/exitMotion";
 import { createPortal } from "react-dom";
 import { authManager } from "../lib/auth/authManager";
@@ -378,7 +379,7 @@ export function UpgradeDialog({
       >
         {/* Team mode opens as a full page (2026-12-18): it covers the whole
             window, so this strip keeps the window draggable by its top. */}
-        {teamMode && <div className="upgrade-drag" data-tauri-drag-region aria-hidden="true" />}
+        {supportsDesktop && teamMode && <div className="upgrade-drag" data-tauri-drag-region aria-hidden="true" />}
         <div className="modal-header">
           <span>{teamMode ? "Upgrade" : "Upgrade to Pro"}</span>
           <button className="icon-btn" onClick={onClose} aria-label="Close">

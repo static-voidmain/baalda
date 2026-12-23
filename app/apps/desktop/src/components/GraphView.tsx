@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import type { Simulation, ForceLink } from "d3-force";
 import type { Graph } from "../lib/graph/buildGraph";
 import { beginBloom, bloomStep, seedByFolder, type BloomJob } from "../lib/graph/formation";
@@ -2841,7 +2842,7 @@ export function GraphView({ onClose }: { onClose: () => void }) {
           row, Windows caption row; zero height on Linux, whose native title bar
           sits above the webview). The three controls float top-right, clear of
           both, on their own translucent pill so they read on the dark canvas. */}
-      <div className="graph-drag-strip" data-tauri-drag-region />
+      {supportsDesktop && <div className="graph-drag-strip" data-tauri-drag-region />}
       <div className="graph-floating-controls" role="toolbar" aria-label="Graph controls">
         <button
           className={`graph-icon-btn${showControls ? " is-active" : ""}`}

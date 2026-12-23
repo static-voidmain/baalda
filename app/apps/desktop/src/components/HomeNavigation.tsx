@@ -5,7 +5,7 @@ import { MoreDotsIcon } from "./MoreDotsIcon";
 import { useStore } from "../store";
 import { useShallow } from "zustand/react/shallow";
 import { requestNewDashboard as dispatchNewDashboard, type DashboardCreationIntent } from "../lib/homeEvents";
-import { mergePins, visiblePinnedItems, pinKey, effectiveHomeNote, isHomeNavigation } from "../lib/pins";
+import { mergePins, visiblePinnedItems, pinKey, effectiveHomeNote, hasSharedHome, isHomeNavigation } from "../lib/pins";
 import { displayName } from "../lib/notePath";
 import { nodeAt } from "../lib/tree/lazyTree";
 import { itemColorValue, itemColorFill, automaticTreeColors } from "../lib/appearance";
@@ -68,7 +68,7 @@ export function HomeSection() {
   const home = effectiveHomeNote(st);
   const menu = useRef<HTMLDetailsElement>(null);
   const orgId = st.syncEnabled ? st.session?.activeOrganizationId : null;
-  const sharedHome = orgId ? st.vaultAppearance[orgId]?.homeDocId : null;
+  const sharedHome = orgId && hasSharedHome(st.titles, st.vaultAppearance[orgId]?.homeDocId);
   const canManage = !!orgId && st.members.some((member) => member.userId === st.session?.user.id && (member.role === "owner" || member.role === "admin"));
   const closeMenu = () => { if (menu.current) menu.current.open = false; };
   useEffect(() => {

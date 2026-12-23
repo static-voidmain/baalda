@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { supportsDesktop } from "./platformCapabilities";
 
 export type PinnedItem = { kind: "note"; docId: string } | { kind: "folder"; path: string };
 const ID = /^[A-Za-z0-9._-]{1,128}$/;
@@ -44,6 +45,14 @@ export function renamePinnedFolders(items: readonly PinnedItem[], from: string, 
 export function resolveHome(personal: string | null, shared: string | null | undefined): string | null {
   return personal ?? shared ?? null;
 }
+const dashboardLink = /\.(url|webloc)$/i;
+/** Keep synced shortcuts and their IDs intact when a device cannot host them. */
+export function canUseAsHome(path: string): boolean {
+  return supportsDesktop || !dashboardLink.test(path);
+}
+export function hasSharedHome(titles: readonly { id: string; path: string }[], id: string | null | undefined): boolean {
+  return !!id && (supportsDesktop || titles.some((note) => note.id === id && canUseAsHome(note.path)));
+}
 /** The same effective Home identity drives navigation and dashboard actions. */
 export function effectiveHomeNote(state: {
   homeSectionHidden?: boolean;
@@ -56,7 +65,7 @@ export function effectiveHomeNote(state: {
   if (state.homeSectionHidden) return undefined;
   const orgId = state.syncEnabled ? state.session?.activeOrganizationId : null;
   const homeId = resolveHome(state.personalHomeDocId, orgId ? state.vaultAppearance[orgId]?.homeDocId : null);
-  return state.titles.find((note) => note.id === homeId);
+  return state.titles.find((note) => note.id === homeId && canUseAsHome(note.path));
 }
 /** Home navigation highlights the shortcut; direct file navigation highlights the file. */
 export function isHomeNavigation(state: Parameters<typeof effectiveHomeNote>[0] & {
@@ -94,7 +103,7 @@ export function nextHomeSidebarShown(shown: string | null, previousVisit: string
   return toggle && sameHome && shown !== previousVisit ? nextVisit : null;
 }
 export function isDashboard(path: string): boolean {
-  return /\.(html?|url|webloc)$/i.test(path);
+  return /\.html?$/i.test(path) || (supportsDesktop && dashboardLink.test(path));
 }
 export function readPersonalPins(vault: string | undefined): PinnedItem[] {
   if (!vault) return [];

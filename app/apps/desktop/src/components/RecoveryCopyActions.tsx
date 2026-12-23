@@ -3,6 +3,7 @@
    a Restore menu (replace the current note, or a sibling), Delete
    copy. After a restore it offers to delete the copy. */
 import { useEffect, useState } from "react";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import * as ipc from "../lib/ipc";
 import { useStore } from "../store";
 import { noteLabel } from "../lib/notePath";
@@ -124,9 +125,11 @@ export function RecoveryCopyActions({
   return (
     <>
       <span className="health-missing-actions">
-        <button type="button" className="ghost-pill sm" onClick={() => openCopy(copy, modified)}>
-          {binary ? ipc.revealLabel() : "Open copy"}
-        </button>
+        {(!binary || supportsDesktop) && (
+          <button type="button" className="ghost-pill sm" onClick={() => openCopy(copy, modified)}>
+            {binary ? ipc.revealLabel() : "Open copy"}
+          </button>
+        )}
         <RowActionsMenu actions={restoreActions} ariaLabel={binary ? "Recovery copy actions" : "Restore or delete this copy"} />
       </span>
       {error && (

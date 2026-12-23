@@ -8,6 +8,7 @@
 // Cmd/Ctrl +/-/0 because they stop the event before it reaches window.
 
 import { setWebviewZoom, webviewWidthPx, windowScaleFactor } from "./ipc";
+import { supportsDesktop } from "./platformCapabilities";
 import { dismissToast, toast } from "./toast";
 
 const KEY = "context.appZoom";
@@ -174,6 +175,7 @@ function apply(next: number, announce: boolean, isMac: boolean): void {
 
 /** Restore the saved level and start listening. Call once, before first paint. Returns a stop. */
 export function initAppZoom(isMac: boolean): () => void {
+  if (!supportsDesktop) return () => {};
   platformMac = isMac;
   level = readAppZoom();
   // The webview starts at 100%. Nothing is written here: a computer that never

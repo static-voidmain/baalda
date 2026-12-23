@@ -8,6 +8,7 @@
 // MCP tools get the same answer from the `whoami` tool.
 import type { Share } from "./api";
 import * as ipc from "./ipc";
+import { supportsDesktop } from "./platformCapabilities";
 import { hasVaultLock, lockBlocksCaller, lockScopesByPath } from "./locks";
 import { syncManager } from "./sync/docSession";
 import { useStore } from "../store";
@@ -212,6 +213,7 @@ export function startAgentInfoWatch(): () => void {
     if (signedOut(st) && !signedOut(prev)) {
       void ipc.clearAgentInfoEverywhere().catch((e: unknown) => console.warn("[agent-info] clear failed", e));
     }
+    if (!supportsDesktop) return;
     // Signed out, sync off or another vault: take our file away NOW, while
     // the vault it sits in is still the one Rust holds (a sign-out closes it
     // in the same step, before any debounce would run).
@@ -228,6 +230,8 @@ export function startAgentInfoWatch(): () => void {
       st.members !== prev.members || st.organizations !== prev.organizations || st.tree !== prev.tree
     ) schedule();
   });
+  // On iOS only the sign-out cleanup of files written by older builds applies.
+  if (!supportsDesktop) return unsub;
   // Going live and folder changes don't always touch the store: look again
   // now and then (written only when the text changed).
   const tick = setInterval(schedule, 30_000);

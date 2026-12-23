@@ -31,6 +31,7 @@ import {
 } from "../lib/profileAvatar";
 import { imageFileToSquareDataUrl } from "../lib/squareImage";
 import { InstalledAgentsList } from "./DashboardAgentRunner";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import { AccountPlanTab } from "./AccountPlanTab";
 import { AccountVaultsTab } from "./AccountVaultsTab";
 import { AiToolsTab } from "./skills/AiToolsTab";
@@ -166,6 +167,8 @@ const ACCOUNT_TABS: Array<{ id: AccountTab; label: string; icon: React.ReactNode
   },
 ];
 
+const availableTabs = ACCOUNT_TABS.filter((t) => supportsDesktop || t.id !== "ai-tools");
+
 export function AccountSettings({
   onClose,
   initialTab,
@@ -175,12 +178,12 @@ export function AccountSettings({
 }) {
   const [tipSlot, setTipSlot] = useState<HTMLElement | null>(null);
   const session = useStore((s) => s.session);
-  const [tab, setTab] = useState<AccountTab>(initialTab ?? "profile");
+  const [tab, setTab] = useState<AccountTab>(() => availableTabs.find((t) => t.id === initialTab)?.id ?? "profile");
   const vaultOpen = useStore((s) => s.vault !== null);
 
   // Esc, click-away, focus and the backdrop all live in `SettingsModal`.
   if (!session) return null;
-  const activeTab = ACCOUNT_TABS.find((t) => t.id === tab)!;
+  const activeTab = availableTabs.find((t) => t.id === tab)!;
   const userLabel = session.user.name || session.user.email;
 
   return (
@@ -197,7 +200,7 @@ export function AccountSettings({
 
       <div className="settings-body">
         <nav className="settings-nav" aria-label="Account sections">
-          {ACCOUNT_TABS.map((t) => (
+          {availableTabs.map((t) => (
             <button
               key={t.id}
               type="button"
@@ -476,7 +479,7 @@ export function ProfileTab() {
         )}
         <SecurityCodeField />
         <YourComputers />
-        <SignInCommandLine />
+        {supportsDesktop && <SignInCommandLine />}
         <DeleteAccount />
       </div>
 
@@ -890,15 +893,8 @@ export function ConnectionTab() {
   );
 }
 
-function AboutTab({ onClose }: { onClose: () => void }) {
+function DesktopUpdateCard({ version }: { version: string | null }) {
   const update = useUpdateState();
-  const serverUrl = useStore((s) => s.serverUrl);
-  const email = useStore((s) => s.session?.user.email ?? "");
-  const [version, setVersion] = useState<string | null>(null);
-
-  useEffect(() => {
-    void currentVersion().then(setVersion);
-  }, []);
 
   // Updates install themselves, so this button only kicks off the same silent
   // path the launch check and the poll use — there is no Install step to offer.
@@ -946,26 +942,46 @@ function AboutTab({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="about-tab">
-      {/* One card for every update state, so nothing jumps between steps. */}
-      <UpdateCard
-        view={updateView(update, version)}
-        statusText={statusText}
-        busy={busy}
-        onCheck={() => void checkAndAutoInstall()}
-        onRestart={() => void relaunchForUpdate()}
-      />
+    <UpdateCard
+      view={updateView(update, version)}
+      statusText={statusText}
+      busy={busy}
+      onCheck={() => void checkAndAutoInstall()}
+      onRestart={() => void relaunchForUpdate()}
+    />
+  );
+}
 
+function AboutTab({ onClose }: { onClose: () => void }) {
+  const serverUrl = useStore((s) => s.serverUrl);
+  const email = useStore((s) => s.session?.user.email ?? "");
+  const [version, setVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    void currentVersion().then(setVersion);
+  }, []);
+
+  return (
+    <div className="about-tab">
+      {supportsDesktop && <DesktopUpdateCard version={version} />}
       <div className="profile-rows about-rows">
-        <div className="profile-row profile-row-top">
-          <div className="profile-row-label">
-            <span className="profile-row-title">Installed agents</span>
-            <span className="profile-row-hint">Used to update dashboards. Found when Baalda starts.</span>
+        {!supportsDesktop && version && (
+          <div className="profile-row">
+            <span className="profile-row-title">Baalda</span>
+            <span className="about-value">v{version}</span>
           </div>
-          <div className="profile-row-control">
-            <InstalledAgentsList />
+        )}
+        {supportsDesktop && (
+          <div className="profile-row profile-row-top">
+            <div className="profile-row-label">
+              <span className="profile-row-title">Installed agents</span>
+              <span className="profile-row-hint">Used to update dashboards. Found when Baalda starts.</span>
+            </div>
+            <div className="profile-row-control">
+              <InstalledAgentsList />
+            </div>
           </div>
-        </div>
+        )}
         <div className="profile-row">
           <div className="profile-row-label">
             <span className="profile-row-title">Server</span>

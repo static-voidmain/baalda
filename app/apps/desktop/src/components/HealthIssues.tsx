@@ -10,6 +10,7 @@
    tooltip. None of it is computed here: `lib/health/model.ts` reasoned about
    it, so the screen and the clipboard can never disagree. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import type { HealthIssue, HealthIssueKind, HealthRemedy } from "../lib/health/types";
 import { issueGroupTitle, issueRowSentence } from "../lib/health/attention";
 import { toast } from "../lib/toast";
@@ -501,8 +502,9 @@ function hasData(issue: HealthIssue, remedy: HealthRemedy): boolean {
     case "retry":
     case "reset-history":
       return issue.docId != null;
-    case "open":
     case "reveal":
+      return supportsDesktop && !!issue.path;
+    case "open":
     case "delete":
     case "export-copy":
     case "reregister":

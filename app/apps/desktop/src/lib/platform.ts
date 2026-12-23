@@ -1,3 +1,5 @@
+import { supportsDesktop } from "./platformCapabilities";
+
 /**
  * Stamp the host platform onto `<html>` so CSS can react to it.
  *
@@ -12,11 +14,13 @@
  * would land a frame late and visibly shove the sidebar down), and it keeps the
  * bundle free of a plugin we'd otherwise pull in for one boolean.
  */
-export function platformClass(): "macos" | "windows" | "linux" | "other" {
+export function platformClass(): "macos" | "windows" | "linux" | "mobile" | "other" {
   // Local redesign testing: `VITE_FAKE_PLATFORM=windows` runs the real app with
   // the Windows chrome and layout on a Mac (dev builds only).
   const fake = import.meta.env.DEV ? import.meta.env.VITE_FAKE_PLATFORM : undefined;
   if (fake === "windows" || fake === "linux" || fake === "macos") return fake;
+  // iPadOS can report a Mac UA. It has neither traffic lights nor fullscreen events.
+  if (!supportsDesktop) return "mobile";
   const ua = navigator.userAgent;
   // Apple Silicon still reports "Intel Mac OS X" in WKWebView, so match loosely.
   if (/Mac OS X|Macintosh/.test(ua)) return "macos";
@@ -26,8 +30,9 @@ export function platformClass(): "macos" | "windows" | "linux" | "other" {
 }
 
 export function initPlatform(): void {
-  document.documentElement.dataset.platform = platformClass();
-  if (platformClass() === "macos") void watchFullscreen();
+  const platform = platformClass();
+  document.documentElement.dataset.platform = platform;
+  if (platform === "macos") void watchFullscreen();
 }
 
 /**

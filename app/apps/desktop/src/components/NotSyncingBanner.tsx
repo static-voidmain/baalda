@@ -1,4 +1,5 @@
 import { Banner } from "./Banner";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import type { AuthStatus } from "../store";
 import type { SyncStatus } from "../lib/sync/syncManager";
 
@@ -105,9 +106,9 @@ export function NotSyncingBannerView({
     <Banner show={reason != null} className="not-syncing-banner" role="alert">
       {reason === "other-app" ? (
         <span>
-          <strong>The Baalda command line{otherAppHost ? ` on ${otherAppHost}` : ""} is using this vault folder</strong>,
+          <strong>{supportsDesktop ? "The Baalda command line" : "Another app"}{otherAppHost ? ` on ${otherAppHost}` : ""} is using this vault folder</strong>,
           so this window stopped sending changes to your team. Nothing was deleted. Close Baalda and open it again
-          after the command line has stopped.
+          {" "}{supportsDesktop ? "after the command line has stopped." : "when the folder is free."}
         </span>
       ) : reason === "no-access" || reason === "vault-no-access" ? (
         <span>

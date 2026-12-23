@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import * as ipc from "../ipc";
+import { supportsDesktop } from "../platformCapabilities";
 import { loadErrorText, withTimeout } from "./loading";
 
 export type DeviceScan =
@@ -23,6 +24,7 @@ function set(next: DeviceScan): void {
 
 /** Scan (again with `force`); a scan already running is shared. */
 export function scanDevice(force = false): Promise<void> {
+  if (!supportsDesktop) return Promise.resolve();
   if (inflight) return inflight;
   if (started && !force) return Promise.resolve();
   started = true;
@@ -43,6 +45,7 @@ export function scanDevice(force = false): Promise<void> {
 export function useDeviceScan(): DeviceScan {
   const [s, setS] = useState(current);
   useEffect(() => {
+    if (!supportsDesktop) return;
     setS(current);
     listeners.add(setS);
     void scanDevice();

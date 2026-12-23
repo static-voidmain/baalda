@@ -14,6 +14,7 @@
 
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { supportsDesktop } from "./platformCapabilities";
 import { useStore } from "../store";
 import { parseConnectLink } from "./connectLink";
 import { parseAccountLink } from "./accountLink";
@@ -24,6 +25,7 @@ import { parseNoteLink } from "./shareLink";
 
 /** Bring the window forward — a link click means "show me this note". */
 async function focusWindow(): Promise<void> {
+  if (!supportsDesktop) return;
   try {
     const win = getCurrentWindow();
     await win.unminimize();

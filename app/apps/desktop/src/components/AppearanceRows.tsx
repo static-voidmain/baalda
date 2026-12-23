@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type ReactNode } from "react";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import { APP_ZOOM_DEFAULT, APP_ZOOM_LEVELS, getAppZoom, setAppZoom, subscribeAppZoom } from "../lib/appZoom";
 import type { AppearanceKey, ResolvedAppearance } from "../lib/appearanceSettings";
 import type { PropertiesMode } from "../lib/editor/frontmatter";
@@ -102,7 +103,7 @@ export function AppearanceRows(props: {
         )}
       </div>}
       {/* This computer's own: a vault can't set it for everyone. */}
-      {!vault && <ZoomRow />}
+      {supportsDesktop && !vault && <ZoomRow />}
       <label className="menu-row toggle-row">
         <span className="menu-row-label">
           Automatic file colors

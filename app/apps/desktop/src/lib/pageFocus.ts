@@ -12,6 +12,7 @@
 // is its own page; while one is open it keeps the keyboard it had.
 
 import { focusPageWebview, onWindowFocusChanged, windowIsFocused } from "./ipc";
+import { supportsDesktop } from "./platformCapabilities";
 
 let linkedViews = 0;
 
@@ -46,6 +47,7 @@ export async function claimPageFocus(): Promise<boolean> {
 
 /** At start (and after a reload) and every time the window comes to the front. Returns a stop. */
 export function initPageFocus(): () => void {
+  if (!supportsDesktop) return () => {};
   void claimPageFocus();
   let stopped = false;
   let unlisten: (() => void) | null = null;

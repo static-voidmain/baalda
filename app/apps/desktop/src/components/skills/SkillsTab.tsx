@@ -7,6 +7,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { authManager } from "../../lib/auth/authManager";
 import { skillErrorCode } from "../../lib/api";
 import * as ipc from "../../lib/ipc";
+import { supportsDesktop } from "../../lib/platformCapabilities";
 import { serverFeatures } from "../../lib/serverFeatures";
 import { checkSkillsNow, isSkillOnThisDevice, setSkillOnThisDevice, showDeliveryNow, SKILLS_FEATURE, useSkillsChanged, useSkillsDeviceState } from "../../lib/skills/syncHost";
 import { groupSkills, type SkillGroup } from "../../lib/skills/grouping";
@@ -77,6 +78,7 @@ const LEAVE_MS = 220;
 const SCOPE_KEY = "context.skills.scope";
 
 function readScope(): SkillsScope {
+  if (!supportsDesktop) return "team";
   try {
     return localStorage.getItem(SCOPE_KEY) === "device" ? "device" : "team";
   } catch {
@@ -222,11 +224,11 @@ export function SkillsTab({ canManage, resetToken }: { canManage: boolean; reset
 
   // No file dropped anywhere in Skills reaches the vault: the file tree
   // stands aside while this tab is open, whatever page of it is showing.
-  useEffect(() => claimFileDrops(), []);
+  useEffect(() => supportsDesktop ? claimFileDrops() : undefined, []);
   // Dropping a .zip or .skill on the Team grid uploads it (admins only).
   const dropFile = useRef<(path: string) => void>(() => {});
   const canDrop =
-    !!orgId && !!supported && !!catalog && (canManage || catalog.role === "owner" || catalog.role === "admin") &&
+    supportsDesktop && !!orgId && !!supported && !!catalog && (canManage || catalog.role === "owner" || catalog.role === "admin") &&
     scope === "team" && !openId && !marketplace && !creating && !pending && !uploadPhase;
   const dragging = useSkillFileDrop(
     canDrop,
@@ -323,7 +325,9 @@ export function SkillsTab({ canManage, resetToken }: { canManage: boolean; reset
     let bundle: ipc.SkillBundle;
     setUploadPhase("Reading files…");
     try {
-      bundle = await ipc.skillsReadZip(picked);
+      // The iOS picker returns a file URL for its sandbox copy. Rust takes a path.
+      const path = !supportsDesktop && picked.startsWith("file://") ? decodeURIComponent(new URL(picked).pathname) : picked;
+      bundle = await ipc.skillsReadZip(path);
     } catch (e) {
       setUploadPhase(null);
       setError(e instanceof Error ? e.message : String(e));
@@ -471,7 +475,7 @@ export function SkillsTab({ canManage, resetToken }: { canManage: boolean; reset
       ...(withAuthor && who ? [who] : []),
       s.effectiveVersion !== null ? `v${s.effectiveVersion}${s.pinnedVersion !== null ? " (pinned)" : ""}` : null,
       // Cards say who and which version; Required/Optional is in the ✓ tooltip.
-      ...(withAuthor ? [] : [s.delivery === "required" ? "Required" : "Optional"]),
+      ...(withAuthor && supportsDesktop ? [] : [s.delivery === "required" ? "Required" : "Optional"]),
     ].filter(Boolean);
     return (
       <span className="skills-meta-line">
@@ -523,11 +527,11 @@ export function SkillsTab({ canManage, resetToken }: { canManage: boolean; reset
             description={s.description || "No description yet."}
             footer={
               <>
-                {toolsHere(s)}
+                {supportsDesktop && toolsHere(s)}
                 {s.sharedWith && <AudienceStack audience={s.sharedWith} viewerIn={myAccessOf(s) !== "none"} />}
               </>
             }
-            action={install(s).button}
+            action={supportsDesktop && install(s).button}
             className={`${ringIds.has(s.id) ? "is-highlight" : ""}${leaving.has(s.id) ? " is-leaving" : ""}`.trim()}
             li={{ "data-skill-id": s.id, ...openProps(s) }}
             more={
@@ -536,7 +540,7 @@ export function SkillsTab({ canManage, resetToken }: { canManage: boolean; reset
                   ariaLabel={`More for ${skillDisplayName(s.name)}`}
                   actions={[
                     { key: "open", label: "Open", onSelect: () => openProps(s).onClick() },
-                    ...(s.effectiveVersion !== null
+                    ...(supportsDesktop && s.effectiveVersion !== null
                       ? [{ key: "zip", label: "Download .zip", onSelect: () => downloadSkillZip(orgId, s.id, s.name, s.effectiveVersion!) }]
                       : []),
                     { key: "remove", label: "Remove from team", danger: true, separated: true, onSelect: () => setTeamRemoving(s) },
@@ -573,7 +577,7 @@ export function SkillsTab({ canManage, resetToken }: { canManage: boolean; reset
             )}
             {/* Each tab's own buttons stay mounted and fold in or out, so on a
                 switch they fade while search and the toggle glide aside. */}
-            <span className={`skills-hdr-slot is-start${scope === "device" && !devicePage ? "" : " is-folded"}`} aria-hidden={scope !== "device" || undefined}>
+            {supportsDesktop && <span className={`skills-hdr-slot is-start${scope === "device" && !devicePage ? "" : " is-folded"}`} aria-hidden={scope !== "device" || undefined}>
               <span className="member-access-view">
                 <button
                   type="button"
@@ -587,14 +591,14 @@ export function SkillsTab({ canManage, resetToken }: { canManage: boolean; reset
                   <RefreshIcon />
                 </button>
               </span>
-            </span>
+            </span>}
             <SearchToggle
               value={filter}
               onChange={setFilter}
               placeholder={scope === "device" ? "Search this computer" : "Search skills"}
               hotkeys
             />
-            <ScopeToggle
+            {supportsDesktop && <ScopeToggle
               value={scope}
               onChange={(v) => {
                 setScope(v);
@@ -604,7 +608,7 @@ export function SkillsTab({ canManage, resetToken }: { canManage: boolean; reset
               teamCount={catalog ? skills.length : null}
               deviceCount={deviceScan.status === "ready" ? countLive(deviceItems(deviceScan.entries)) : deviceScan.status === "error" ? 0 : null}
               showDot={!seen && scope !== "device"}
-            />
+            />}
             {manage && skills.length > 0 && (
               <span className={`skills-hdr-slot is-end${scope === "team" ? "" : " is-folded"}`} aria-hidden={scope !== "team" || undefined}>
                 <button className="secondary skills-hdr-btn" tabIndex={scope === "team" ? undefined : -1} onClick={() => setMarketplace({})}>
@@ -621,7 +625,7 @@ export function SkillsTab({ canManage, resetToken }: { canManage: boolean; reset
 
       {loadFailed && !catalog ? (
         <LoadError message={`Couldn't load this vault's skills: ${error ?? ""}`} onRetry={() => void reload()} />
-      ) : scope === "device" ? (
+      ) : supportsDesktop && scope === "device" ? (
         <DeviceSkillsView
           onPageChange={setDevicePage}
           closePage={closePage}
@@ -658,11 +662,11 @@ export function SkillsTab({ canManage, resetToken }: { canManage: boolean; reset
           <EmptyState
             title="No skills yet"
             page
-            dropHint={
+            dropHint={supportsDesktop && (
               <>
                 <UploadGlyph /> or drop a .zip or .skill file here
               </>
-            }
+            )}
             actions={
               <>
                 <button className="primary" onClick={() => setMarketplace({})}>Browse marketplace</button>
@@ -670,7 +674,7 @@ export function SkillsTab({ canManage, resetToken }: { canManage: boolean; reset
               </>
             }
           >
-            Add one and it reaches everyone's Claude, Codex and Cursor.
+            {supportsDesktop ? "Add one and it reaches everyone's Claude, Codex and Cursor." : "Add a skill and publish it for your team."}
             <span className="skills-chips">
               {POPULAR_SOURCES.map((repo) => (
                 <button key={repo} type="button" className="skills-chip" onClick={() => setMarketplace({ preload: repo })}>
@@ -716,7 +720,7 @@ export function SkillsTab({ canManage, resetToken }: { canManage: boolean; reset
               </section>
             );
           })}
-          {manage && !filter.trim() && (
+          {supportsDesktop && manage && !filter.trim() && (
             // Says the grid takes a dropped file; a click picks one instead.
             <button type="button" className="skills-drop-strip" onClick={() => void uploadZip()}>
               <span className="skills-drop-strip-icon">
@@ -730,7 +734,7 @@ export function SkillsTab({ canManage, resetToken }: { canManage: boolean; reset
       )}
 
       </div>
-      {catalog && !(scope === "device" && devicePage) && <WorksWith />}
+      {supportsDesktop && catalog && !(scope === "device" && devicePage) && <WorksWith />}
 
       {dragging && (
         <div className={`skills-drop-overlay${dragging === "refused" ? " is-refused" : ""}`} aria-hidden="true">

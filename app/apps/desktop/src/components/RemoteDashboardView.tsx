@@ -5,6 +5,7 @@ import { DashboardLinkLoader } from "./DashboardLinkLoader";
 import { NativeDashboardLink } from "./NativeDashboardLink";
 import { useStore } from "../store";
 import { effectiveHomeNote } from "../lib/pins";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import { knownFrameBlocked, readDashboardLink } from "../lib/dashboard/links";
 import "../styles/dashboard.css";
 
@@ -35,12 +36,20 @@ export function RemoteDashboardView({ path }: { path: string }) {
     void ipc.onFileChanged((event) => { if (event.path === path && event.kind === "modified" && !event.unchanged) load(); }).then((fn) => { if (cancelled) fn(); else unlisten = fn; });
     return () => { cancelled = true; unlisten?.(); };
   }, [path, epoch]);
+  const openInBrowser = <button type="button" className="primary sm" disabled={!url} onClick={() => { if (url) void ipc.openExternal(url).catch((e) => setError(String(e))); }}>Open in browser</button>;
+  // A synced shortcut or restored tab must never load its remote site on mobile.
+  if (!supportsDesktop) return <div className="dashboard-link-view">
+    <div className="dashboard-link-empty">
+      {error && <p role="alert">{error}</p>}
+      {url ? <><p>{new URL(url).origin}</p>{openInBrowser}</> : !error && "Loading…"}
+    </div>
+  </div>;
   const blocked = url ? knownFrameBlocked(url) : false;
   return <div className={`dashboard-link-view${blocked ? " has-native-viewer" : ""}`}>
     <div className="dashboard-link-actions">
       <div className="dashboard-toolbar-actions">
         {!isHome && <button type="button" className="ghost-pill sm" onClick={() => window.dispatchEvent(new CustomEvent("baalda:set-home", { detail: { path, scope: "personal" } }))}>Set as my home</button>}
-        <button type="button" className="primary sm" disabled={!url} onClick={() => { if (url) void ipc.openExternal(url).catch((e) => setError(String(e))); }}>Open in browser</button>
+        {openInBrowser}
       </div>
     </div>
     {error ? <div className="dashboard-link-empty" role="alert">{error}</div> : !url ? <div className="dashboard-link-empty">Loading…</div> : blocked ? <NativeDashboardLink key={`${epoch}:${path}:${url}`} url={url} /> : <EmbeddedDashboardLink key={`${epoch}:${path}:${url}`} url={url} title={path} />}

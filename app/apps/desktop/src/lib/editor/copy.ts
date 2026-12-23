@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { marked } from "marked";
 import { mimeForPath } from "../formats";
 import { clipboardWrite } from "../ipc";
+import { supportsDesktop } from "../platformCapabilities";
 import { toast } from "../toast";
 
 export type ReadCopyAttachment = (path: string) => Promise<Uint8Array>;
@@ -111,16 +112,20 @@ export function richNoteCopy(notePath: string, read: ReadCopyAttachment) {
       event.clipboardData?.setData("text/plain", text);
       void (plain ? Promise.resolve(plain) : portableNoteCopy(text, notePath, read)).then(async content => {
         if (generation !== copyGeneration) return;
-        try {
-          // Rust writes on the main thread, serialised with WebKit's own
-          // pasteboard write above; a worker-thread write raced it and crashed.
-          await clipboardWrite(content.text, content.html);
-        } catch {
-          await navigator.clipboard.write([new ClipboardItem({
-            "text/html": new Blob([content.html], { type: "text/html" }),
-            "text/plain": new Blob([content.text], { type: "text/plain" }),
-          })]);
+        if (supportsDesktop) {
+          try {
+            // Rust writes on the main thread, serialised with WebKit's own
+            // pasteboard write above; a worker-thread write raced it and crashed.
+            await clipboardWrite(content.text, content.html);
+            return;
+          } catch {
+            // Use the browser clipboard when the native command is unavailable.
+          }
         }
+        await navigator.clipboard.write([new ClipboardItem({
+          "text/html": new Blob([content.html], { type: "text/html" }),
+          "text/plain": new Blob([content.text], { type: "text/plain" }),
+        })]);
       }).catch(error => toast(`Could not copy: ${error instanceof Error ? error.message : String(error)}`, "error"));
       return true;
     },

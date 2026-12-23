@@ -8,6 +8,7 @@ import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { ApiError, skillErrorCode } from "../../lib/api";
 import { authManager } from "../../lib/auth/authManager";
 import * as ipc from "../../lib/ipc";
+import { supportsDesktop } from "../../lib/platformCapabilities";
 import type { SkillAccessLevel, SkillDelivery, SkillDetail as SkillDetailData, SkillVersionSummary } from "../../lib/skills/types";
 import { skillMdProblemText, skillNameNeedsWarning, type SkillMdReason, CAP_RULE_TEXT } from "../../lib/skills/validate";
 import { publishNotes } from "../../lib/skills/publishNotes";
@@ -246,7 +247,7 @@ export function SkillDetail({
         ) : (
           <>
             <SkillHeaderSkeleton />
-            <AvailableSkeleton />
+            {supportsDesktop && <AvailableSkeleton />}
             <EditorSkeleton />
           </>
         )}
@@ -301,7 +302,7 @@ export function SkillDetail({
           )}
         </div>
         <div className="skills-detail-controls">
-          {device.active && skill.effectiveVersion !== null && (
+          {supportsDesktop && device.active && skill.effectiveVersion !== null && (
             <InstallControl orgId={orgId} skill={skill} canManage={canManage} onMakeOptional={makeOptional} />
           )}
           {canManage ? (
@@ -362,10 +363,10 @@ export function SkillDetail({
               {skill.pinnedVersion !== null ? ` · pinned to v${skill.pinnedVersion}` : ""}
             </span>
           )}
-          <RowActionsMenu
+          {(supportsDesktop || canManage) && <RowActionsMenu
             ariaLabel={`More for ${skillDisplayName(skill.name)}`}
             actions={[
-              ...(skill.effectiveVersion !== null
+              ...(supportsDesktop && skill.effectiveVersion !== null
                 ? [{
                     key: "zip",
                     label: `Download .zip (v${skill.effectiveVersion})`,
@@ -373,10 +374,10 @@ export function SkillDetail({
                   }]
                 : []),
               ...(canManage
-                ? [{ key: "delete", label: "Remove from team", danger: true, separated: skill.effectiveVersion !== null, onSelect: () => setConfirm({ kind: "delete" }) }]
+                ? [{ key: "delete", label: "Remove from team", danger: true, separated: supportsDesktop && skill.effectiveVersion !== null, onSelect: () => setConfirm({ kind: "delete" }) }]
                 : []),
             ]}
-          />
+          />}
         </div>
       </div>
 
@@ -385,7 +386,7 @@ export function SkillDetail({
 
       {!full && (
       <>
-      {device.active && skill.effectiveVersion !== null && <SkillAvailability orgId={orgId} skill={skill} />}
+      {supportsDesktop && device.active && skill.effectiveVersion !== null && <SkillAvailability orgId={orgId} skill={skill} />}
       {skill.source && (
         <SkillSourceRow
           orgId={orgId}
@@ -466,13 +467,13 @@ export function SkillDetail({
               </span>
               <span className="skills-row-side">
                 {skill.effectiveVersion === v.version && <Tag tone="good">In use</Tag>}
-                <BusyButton
+                {supportsDesktop && <BusyButton
                   className="link-btn skills-row-link"
                   busyLabel="Preparing…"
                   onClick={() => downloadSkillZip(orgId, skill.id, skill.name, v.version)}
                 >
                   Download .zip
-                </BusyButton>
+                </BusyButton>}
                 {canManage && (
                   <RowActionsMenu
                     ariaLabel={`More for v${v.version}`}

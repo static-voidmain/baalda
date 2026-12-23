@@ -2,6 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { launchedInBackground } from "./backgroundRelaunch";
 import * as perf from "./perf";
 import { claimPageFocus } from "./pageFocus";
+import { supportsDesktop } from "./platformCapabilities";
 
 /** The window starts hidden (`visible: false` in `tauri.conf.json`) so nobody
  *  watches an empty frame while the bundle parses. React reveals it on its
@@ -13,7 +14,8 @@ import { claimPageFocus } from "./pageFocus";
 let revealed = false;
 
 export function revealWindowOnce(): void {
-  if (revealed) return;
+  // iOS starts visible (tauri.ios.conf.json) and manages focus itself.
+  if (!supportsDesktop || revealed) return;
   revealed = true;
   // NOT requestAnimationFrame. WebKit does not run rAF callbacks while the
   // window is hidden, so a rAF-gated reveal only ever fired after the Rust

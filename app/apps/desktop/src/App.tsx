@@ -112,6 +112,7 @@ import { lockBlocksCaller, lockScopesByPath } from "./lib/locks";
 import { onOpenFileRequest } from "./lib/openFileRequest";
 import { notifySkillsChanged, startSkillsSync } from "./lib/skills/syncHost";
 import { startAgentInfoWatch } from "./lib/agentInfo";
+import { supportsDesktop } from "./lib/platformCapabilities";
 import { setCommentAuthorSource } from "./lib/editor/comments";
 import { SHOW_SKILLS_SHORTCUT, SkillsShortcut } from "./components/skills/SkillsShortcut";
 import { editorMeasureStyle } from "./lib/editorMeasure";
@@ -624,7 +625,7 @@ function VaultFolderPrompt() {
   // The folder is GONE (#228): same wording and actions as the in-vault banner.
   const missing = pending.reason?.missing === true;
   // macOS refused the Documents folder: explain and offer System Settings.
-  const documentsDenied = pending.reason?.documentsDenied === true;
+  const documentsDenied = supportsDesktop && pending.reason?.documentsDenied === true;
 
   const run = (fn: () => Promise<void>) => async () => {
     setBusy(true);
@@ -1145,6 +1146,7 @@ export default function App() {
   const [sidebarHidden, setSidebarHidden] = useState(readSidebarHidden);
   const [dashboardHeaderActionsHost, setDashboardHeaderActionsHost] = useState<HTMLDivElement | null>(null);
   const homeAgentPath = useStore((s) => {
+    if (!supportsDesktop) return null;
     const home = effectiveHomeNote(s);
     if (!home || s.activeVirtualTab || s.openNote?.path !== home.path) return null;
     if (["read-only", "no-access", "deleted"].includes(String(s.docSyncState[home.id]))) return null;
@@ -1220,6 +1222,7 @@ export default function App() {
   const skillsUser = useStore((s) => (s.authStatus === "signed-in" ? s.session?.user.id ?? null : null));
   useEffect(() => {
     if (!skillsUser) return;
+    // Team catalog updates also reach iOS. Only desktop installs local copies.
     syncManager.setOnSkillsChanged(notifySkillsChanged);
     const stop = startSkillsSync({
       api: authManager.api,
@@ -1316,7 +1319,7 @@ export default function App() {
       // Handled where it is consumed (initAuth); this only keeps an early
       // rejection from surfacing as unhandled while the gate runs.
       sessionRead.catch(() => {});
-      if (!import.meta.env.DEV) {
+      if (supportsDesktop && !import.meta.env.DEV) {
         await launchUpdateGate({ onUpdating: (v) => setLaunchUpdating(v) });
         setLaunchUpdating(null);
       }
@@ -1345,7 +1348,7 @@ export default function App() {
       // polls PRODUCTION's `latest.json`, so the day after any release every
       // dev session would silently download a release bundle and then ask Tauri
       // to relaunch a `cargo run` binary, which quits the app outright.
-      if (!import.meta.env.DEV) {
+      if (supportsDesktop && !import.meta.env.DEV) {
         setInterval(() => void backgroundUpdateCheck(), UPDATE_POLL_MS);
         // The server's release hint (#269) runs the same check early; the
         // poll above stays as the fallback for servers that never send it.
@@ -1702,6 +1705,7 @@ export default function App() {
         e.preventDefault();
         setSearchOpen((v) => !v);
       }
+      if (!supportsDesktop) return;
       // ⌘R / Ctrl+R → reload the whole app. On macOS the webview often swallows
       // ⌘R before JS sees it, so the "rr" chord below is the reliable path.
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "r") {
@@ -1756,9 +1760,11 @@ export default function App() {
       view.focus();
       view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
     };
-    document.addEventListener("selectionchange", onSelectionChange);
-    document.addEventListener("pointerdown", onPointer, true);
-    document.addEventListener("pointerup", onPointer, true);
+    if (supportsDesktop) {
+      document.addEventListener("selectionchange", onSelectionChange);
+      document.addEventListener("pointerdown", onPointer, true);
+      document.addEventListener("pointerup", onPointer, true);
+    }
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
@@ -1782,7 +1788,7 @@ export default function App() {
     // the user to choose/create one before its folder opens.
     return (
       <div className="app-shell">
-        <UpdateGate launchVersion={launchUpdating} />
+        {supportsDesktop && <UpdateGate launchVersion={launchUpdating} />}
         {/* Reusing `.booting` means the loading→welcome hand-off reads as one
             continuous boot rather than a flash of a second loader. */}
         <Suspense fallback={<div className="booting">Loading…</div>}>
@@ -1799,7 +1805,7 @@ export default function App() {
     <div className="app-shell">
       {/* Window-global, above the sidebar+main split: a new release must be
           visible the moment the poll finds it, whatever is on screen. */}
-      <UpdateGate launchVersion={launchUpdating} />
+      {supportsDesktop && <UpdateGate launchVersion={launchUpdating} />}
       <VaultSwitchOverlay />
       <StartScreen />
       <HomePicker />
@@ -1850,7 +1856,7 @@ export default function App() {
           </div>
           {/* Experimental Skills row: the bottom of the sidebar, just above
               the profile section (outside it, like Home's row). */}
-          {SHOW_SKILLS_SHORTCUT && <SkillsShortcut />}
+          {supportsDesktop && SHOW_SKILLS_SHORTCUT && <SkillsShortcut />}
           <div className="sidebar-footer">
             {/* Capability check against `/health`: shown only when the
                 server is demonstrably older than this app (never on an
@@ -1873,12 +1879,12 @@ export default function App() {
   
         <DashboardHeaderActionsContext.Provider value={dashboardHeaderActionsHost}>
         <main className="main">
-          <DashboardAgentRunner key={`${vault.path}:${vault.epoch}`}
+          {supportsDesktop && <DashboardAgentRunner key={`${vault.path}:${vault.epoch}`}
             path={homeAgentPath} showLaunchers={homeAgentPath !== null}
             expectedEpoch={vault.epoch} launchTarget={dashboardHeaderActionsHost}
-            rightPanelOpen={rightPanelOpen} onOpen={useStore.getState().closeRightPanel} />
-          <WhatsNewModal />
-          {DevPreview && (
+            rightPanelOpen={rightPanelOpen} onOpen={useStore.getState().closeRightPanel} />}
+          {supportsDesktop && <WhatsNewModal />}
+          {supportsDesktop && DevPreview && (
             <Suspense fallback={null}>
               <DevPreview />
             </Suspense>
@@ -1889,7 +1895,7 @@ export default function App() {
               reclaimed ~28px comes from — and that makes it the strip you'd expect
               to drag the window by. "deep" hands the whole row over as a drag
               region; Tauri exempts the buttons on the right, so they still click. */}
-          <header className="main-header" data-tauri-drag-region="deep">
+          <header className="main-header" data-tauri-drag-region={supportsDesktop ? "deep" : undefined}>
             {/* The tab strip IS the header's title row — the note's one and only
                 title. A `.note-title` span used to sit here showing the *indexed*
                 title, which for a legacy note whose H1 and filename disagree said
