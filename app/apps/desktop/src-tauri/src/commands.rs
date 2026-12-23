@@ -227,6 +227,11 @@ fn read_config(app: &AppHandle, state: &State<AppState>) -> AppConfig {
         return cfg.clone();
     }
     let cfg = load_config_from_disk(app);
+    #[cfg(target_os = "ios")]
+    let cfg = match default_vaults_root(app) {
+        Ok(root) => cfg.resolve_ios_vault_paths(&root),
+        Err(_) => cfg,
+    };
     *state.config.lock().unwrap() = Some(cfg.clone());
     cfg
 }
@@ -971,6 +976,38 @@ pub async fn get_server_url(
 /// User-visible name of the default managed-root folder. Layer-1 brand surface
 /// (spec: rebrand policy) — the one place the default root folder name is set.
 const DEFAULT_ROOT_DIR_NAME: &str = crate::folder_safety::ROOT_DIR_NAME;
+
+#[cfg(any(target_os = "ios", test))]
+impl AppConfig {
+    /// iOS can move the data container on update. Resolve our managed folders
+    /// before checking recents or creating a root, without touching the old
+    /// container. The next normal config write saves the current paths.
+    fn resolve_ios_vault_paths(mut self, current_root: &Path) -> Self {
+        fn is_managed_root(path: &Path) -> bool {
+            let Some(home) = path.parent().and_then(Path::parent) else {
+                return false;
+            };
+            path.is_absolute()
+                && path.ends_with(Path::new("Documents").join(DEFAULT_ROOT_DIR_NAME))
+                && home.parent().is_some_and(|p| p.ends_with("Containers/Data/Application"))
+                && home.file_name().and_then(|id| id.to_str())
+                    .is_some_and(|id| uuid::Uuid::try_parse(id).is_ok())
+        }
+
+        if self.vaults_root.as_deref().is_some_and(|p| is_managed_root(Path::new(p))) {
+            self.vaults_root = Some(current_root.to_string_lossy().into_owned());
+        }
+        for path in self.last_vault.iter_mut().chain(self.recent_vaults.iter_mut().map(|v| &mut v.path)) {
+            let saved = Path::new(path);
+            if let (Some(parent), Some(name)) = (saved.parent(), saved.file_name()) {
+                if is_managed_root(parent) {
+                    *path = current_root.join(name).to_string_lossy().into_owned();
+                }
+            }
+        }
+        self
+    }
+}
 
 /// Default managed root: `<home>/Documents/Baalda Vaults`. Lives under Documents
 /// so it's easy to find in the OS file browser (Finder/Explorer both surface
@@ -3392,6 +3429,51 @@ mod tests {
             cfg.vaults_root.as_deref(),
             Some("/home/me/Documents/Baalda Vaults")
         );
+    }
+
+    #[test]
+    fn ios_update_resolves_new_vault_parent_before_pruning_or_creating() {
+        let tmp = tempfile::tempdir().unwrap();
+        let containers = tmp.path().join("Containers/Data/Application");
+        let root = || containers.join(uuid::Uuid::new_v4().to_string()).join("Documents/Baalda Vaults");
+        let old = root();
+        let current = root();
+        let existing = current.join("기존 vault");
+        std::fs::create_dir_all(&existing).unwrap();
+        std::fs::write(existing.join("note.md"), "keep me").unwrap();
+        let cfg = serde_json::json!({
+            "server_url": "https://example.test",
+            "vaults_root": old,
+            "last_vault": old.join("기존 vault"),
+            "recent_vaults": [{
+                "path": old.join("기존 vault"), "name": "기존 vault", "openedAt": 123,
+            }],
+        });
+        let mut cfg = serde_json::from_value::<AppConfig>(cfg).unwrap()
+            .resolve_ios_vault_paths(&current);
+        assert!(!prune_missing_recents(&mut cfg.recent_vaults));
+        assert_eq!(Path::new(&cfg.recent_vaults[0].path), existing);
+        assert_eq!(cfg.last_vault.as_deref().map(Path::new), Some(existing.as_path()));
+        assert_eq!(cfg.server_url.as_deref(), Some("https://example.test"));
+        let parent = Path::new(cfg.vaults_root.as_ref().unwrap());
+        assert_eq!(parent, current);
+        let new = free_vault_dir(parent, "기존 vault").unwrap();
+        assert_eq!(new, current.join("기존 vault 2"));
+        assert!(!old.exists());
+        assert_eq!(std::fs::read_to_string(existing.join("note.md")).unwrap(), "keep me");
+    }
+
+    #[test]
+    fn ios_update_leaves_custom_folders_and_unrelated_paths_alone() {
+        let custom = "/Volumes/Drive/Documents/Baalda Vaults";
+        let cfg = AppConfig {
+            vaults_root: Some(custom.into()),
+            last_vault: Some(format!("{custom}/Personal")),
+            ..Default::default()
+        };
+        let cfg = cfg.resolve_ios_vault_paths(Path::new("/new/Documents/Baalda Vaults"));
+        assert_eq!(cfg.vaults_root.as_deref(), Some(custom));
+        assert_eq!(cfg.last_vault.unwrap(), format!("{custom}/Personal"));
     }
 
     /// A caller that pins the epoch it started under is accepted only while that
