@@ -4,6 +4,7 @@
    a fact the sync layer already holds (`HealthActions.inspectNote`), so the
    card can never be more optimistic than the machinery it describes. */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import type { NoteInspection } from "../lib/health/types";
 import type { NoteTitle } from "../lib/ipc";
 import { formatBytes, relativeTime } from "../lib/health/format";
@@ -211,9 +212,11 @@ export function InspectionCard({
         >
           Open
         </button>
-        <AsyncButton className="link-btn" onClick={() => handlers.actions.reveal(result.path)}>
-          Reveal
-        </AsyncButton>
+        {supportsDesktop && (
+          <AsyncButton className="link-btn" onClick={() => handlers.actions.reveal(result.path)}>
+            Reveal
+          </AsyncButton>
+        )}
         {result.docId && (
           <AsyncButton
             className="link-btn"

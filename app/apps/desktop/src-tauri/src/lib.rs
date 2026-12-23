@@ -274,16 +274,26 @@ pub fn run() {
             agent_runner::run_agent,
             #[cfg(desktop)]
             agent_runner::cancel_agent,
+            #[cfg(desktop)]
             skills_sync::skills_targets,
+            #[cfg(desktop)]
             skills_sync::skills_scan,
+            #[cfg(desktop)]
             skills_sync::skills_install,
+            #[cfg(desktop)]
             skills_sync::skills_remove,
+            #[cfg(desktop)]
             skills_sync::skills_read_folder,
             skills_sync::skills_read_zip,
+            #[cfg(desktop)]
             skills_sync::skills_export_zip,
+            #[cfg(desktop)]
             skills_sync::skills_scan_device,
+            #[cfg(desktop)]
             skills_sync::skills_read_device_skill_md,
+            #[cfg(desktop)]
             skills_sync::skills_list_device_skill_files,
+            #[cfg(desktop)]
             skills_sync::skills_read_device_skill_file,
             dashboard::query_notes,
             dashboard::list_notes_by_tag,

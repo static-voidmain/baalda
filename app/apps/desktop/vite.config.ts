@@ -7,6 +7,9 @@ const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(async ({ mode }) => ({
+  define: {
+    "import.meta.env.VITE_APPLE_MOBILE": JSON.stringify(process.env.TAURI_ENV_PLATFORM === "ios"),
+  },
   plugins: [react(), {
     // Development only: `curl 'http://localhost:1420/__baalda/preview?screen=update'`
     // shows a design screen in the running app (src/components/DevPreview.tsx).

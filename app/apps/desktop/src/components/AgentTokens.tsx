@@ -3,6 +3,7 @@ import type { McpToolInfo, McpTokenRow } from "../lib/api";
 import { authManager } from "../lib/auth/authManager";
 import { syncManager } from "../lib/sync/docSession";
 import { agentErrorMessage } from "../lib/agents";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import { toast } from "../lib/toast";
 import { useStore } from "../store";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -159,7 +160,7 @@ export function AgentTokens({ orgId, agentId, agentName }: { orgId: string; agen
             title: `New token for ${agentName}`,
             done: `${agentName}'s new token`,
             intro: "Name it after where it will be used, so you can tell the tokens apart later.",
-            placeholder: "e.g. Claude Code",
+            placeholder: supportsDesktop ? "e.g. Claude Code" : "e.g. Team assistant",
             create: "Create token",
             fallbackName: "Agent token",
           }}

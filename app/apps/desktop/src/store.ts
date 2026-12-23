@@ -66,7 +66,7 @@ import {
   type AppearanceSettings,
   type VaultAppearanceSettings,
 } from "./lib/appearanceSettings";
-import { readPersonalPins, readPersonalHome, writePersonalPins, writePersonalHome, renamePinnedFolders, togglePinned, effectiveHomeNote, shouldFollowSharedHome, type PinnedItem } from "./lib/pins";
+import { readPersonalPins, readPersonalHome, writePersonalPins, writePersonalHome, renamePinnedFolders, togglePinned, canUseAsHome, effectiveHomeNote, shouldFollowSharedHome, type PinnedItem } from "./lib/pins";
 import { applyEffectiveTheme, type ThemeMode } from "./lib/theme";
 import { syncManager } from "./lib/sync/docSession";
 import { enableRetryDelayMs } from "./lib/sync/enableRetry";
@@ -2551,7 +2551,7 @@ export const useStore = create<AppStore>((set, get) => ({
   },
   setHome: async (path, scope = "personal") => {
     const vault = get().vault;
-    if (!vault) return;
+    if (!vault || (path && !canUseAsHome(path))) return;
     const epoch = vault.epoch;
     let docId = path ? get().titles.find((t) => t.path === path)?.id ?? (await ipc.getNoteMeta(path))?.id : null;
     if (!sameVault(get, epoch) || (path && !docId)) return;
