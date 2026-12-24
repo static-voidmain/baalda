@@ -110,7 +110,7 @@ fn require_vault(state: &State<AppState>) -> AppResult<(PathBuf, Arc<Mutex<Index
 }
 
 /// See [`baalda_core::host::require_vault_at`].
-fn require_vault_at(
+pub(crate) fn require_vault_at(
     state: &State<AppState>,
     expected_epoch: Option<u64>,
 ) -> AppResult<(PathBuf, Arc<Mutex<Index>>)> {

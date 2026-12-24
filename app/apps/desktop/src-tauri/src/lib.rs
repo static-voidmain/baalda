@@ -4,6 +4,8 @@
 
 pub use baalda_core::attachments;
 pub mod checks;
+#[cfg(target_os = "ios")]
+mod cloud_drive;
 #[cfg(desktop)]
 mod clipboard;
 // `pub` so the integration tests can drive the batch appliers
@@ -98,6 +100,8 @@ fn fit_window_to_screen(win: &tauri::WebviewWindow) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "ios")]
+    let builder = builder.plugin(tauri_plugin_cloud_drive::init());
 
     // Single-instance FIRST, and only on desktop. Without it, clicking a
     // `baalda://` link on Windows/Linux spawns a SECOND copy of the app with
@@ -389,6 +393,8 @@ pub fn run() {
             commands::set_vaults_root,
             commands::pick_vaults_root,
             commands::reset_vaults_root,
+            #[cfg(target_os = "ios")]
+            cloud_drive::cloud_drive,
             commands::pick_folder,
             commands::pick_files,
             commands::save_file,
