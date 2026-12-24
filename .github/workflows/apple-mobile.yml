@@ -1,0 +1,104 @@
+name: Apple mobile app
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: Build a signed IPA for registered devices
+        type: boolean
+        default: false
+  push:
+    branches: [staging, feature/apple-mobile]
+    paths:
+      - app/apps/desktop/**
+      - app/pnpm-lock.yaml
+      - scripts/ios-ci/**
+      - scripts/configure-ios-google.py
+      - .github/workflows/apple-mobile.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-mobile-${{ github.ref }}-${{ inputs.device || false }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Tauri builds simulator libraries for the host CPU.
+          - target: simulator
+            runner: macos-26
+            rust: aarch64-apple-ios-sim
+          - target: device
+            runner: macos-15-intel
+            rust: aarch64-apple-ios
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: app/apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: rustup target add ${{ matrix.rust }}
+      - name: Check synchronization rules
+        run: |
+          pnpm exec vitest run src/lib/__tests__/cloudDrive.test.ts
+          swiftc src-tauri/cloud-drive/ios/Sources/TransferDirection.swift src-tauri/cloud-drive/tests/main.swift -o "$RUNNER_TEMP/cloud-rules"
+          "$RUNNER_TEMP/cloud-rules"
+      - name: Configure Google Drive
+        env:
+          GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID }}
+        run: python3 ../../../scripts/configure-ios-google.py
+      - name: Build for Apple Silicon Simulator
+        if: matrix.target == 'simulator'
+        run: |
+          export PATH="$GITHUB_WORKSPACE/scripts/ios-ci:$PATH"
+          pnpm exec tauri ios build --ci --target aarch64-sim --no-sign --archive-only
+          archive_app=$(find src-tauri/gen/apple/build -name Baalda.app -type d -print -quit)
+          test -d "$archive_app"
+          xcrun vtool -show-build "$archive_app/Baalda" | grep -q 'platform IOSSIMULATOR'
+          ditto -c -k --keepParent "$archive_app" "$RUNNER_TEMP/Baalda-simulator.zip"
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'simulator'
+        with:
+          name: Baalda-iPhone-iPad-simulator
+          path: ${{ runner.temp }}/Baalda-simulator.zip
+          if-no-files-found: error
+      - name: Build device IPA for local signing
+        if: matrix.target == 'device' && !inputs.device && vars.APPLE_MOBILE_SIGNED != 'true'
+        run: pnpm exec tauri ios build --ci --target aarch64 --no-sign
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'device' && !inputs.device && vars.APPLE_MOBILE_SIGNED != 'true'
+        with:
+          name: Baalda-iPhone-iPad-unsigned
+          path: app/apps/desktop/src-tauri/gen/apple/build/**/*.ipa
+          if-no-files-found: error
+      - name: Build registered-device IPA
+        if: matrix.target == 'device' && (inputs.device || vars.APPLE_MOBILE_SIGNED == 'true')
+        env:
+          APPLE_DEVELOPMENT_TEAM: ${{ vars.APPLE_DEVELOPMENT_TEAM }}
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
+        run: |
+          : "${APPLE_DEVELOPMENT_TEAM:?Missing team ID}" "${IOS_CERTIFICATE:?Missing distribution certificate}" "${IOS_MOBILE_PROVISION:?Missing ad hoc profile}"
+          pnpm exec tauri ios build --ci --target aarch64 --export-method release-testing
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'device' && (inputs.device || vars.APPLE_MOBILE_SIGNED == 'true')
+        with:
+          name: Baalda-iPhone-iPad-device
+          path: app/apps/desktop/src-tauri/gen/apple/build/**/*.ipa
+          if-no-files-found: error
