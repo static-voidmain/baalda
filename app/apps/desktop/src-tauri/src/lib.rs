@@ -4,6 +4,9 @@
 
 pub use baalda_core::attachments;
 pub mod checks;
+#[cfg(target_os = "ios")]
+mod cloud_drive;
+#[cfg(desktop)]
 mod clipboard;
 // `pub` so the integration tests can drive the batch appliers
 // (`apply_bootstrap_entries`, `materialize_notes`) directly: they are the whole
@@ -11,7 +14,9 @@ mod clipboard;
 // and the `#[tauri::command]` wrappers around them are only frame decoding.
 pub mod commands;
 pub mod dashboard;
+#[cfg(desktop)]
 mod dashboard_remote;
+#[cfg(desktop)]
 mod start_video;
 mod agent_runner;
 pub use baalda_core::error;
@@ -58,7 +63,6 @@ impl events::EventSink for TauriSink {
     }
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 /// Open the main window at a size that suits the screen it lands on: about
 /// 79% × 88% of the monitor's work area, centered, never smaller than the
 /// 1200×800 in `tauri.conf.json` unless the screen itself is, and capped so a
@@ -93,8 +97,11 @@ fn fit_window_to_screen(win: &tauri::WebviewWindow) {
     log::info!("[window] sized to {w:.0}×{h:.0} on a {avail_w:.0}×{avail_h:.0} work area");
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "ios")]
+    let builder = builder.plugin(tauri_plugin_cloud_drive::init());
 
     // Single-instance FIRST, and only on desktop. Without it, clicking a
     // `baalda://` link on Windows/Linux spawns a SECOND copy of the app with
@@ -173,6 +180,9 @@ pub fn run() {
             .build(),
     );
 
+    #[cfg(desktop)]
+    let builder = builder.manage(clipboard::ClipboardState::default());
+
     builder
         .manage(agent_runner::AgentRunnerState::default())
         .register_asynchronous_uri_scheme_protocol("baalda-view", dashboard::handle_request)
@@ -195,6 +205,7 @@ pub fn run() {
                 app.package_info().version,
                 if app.get_webview_window("main").is_some() { "created" } else { "missing" }
             );
+            #[cfg(desktop)]
             agent_runner::warm_detection(app.handle());
             // Updater is desktop-only; register it here so mobile builds skip it.
             #[cfg(desktop)]
@@ -256,21 +267,33 @@ pub fn run() {
         // Native clipboard (`clipboard_write`): the webview's navigator.clipboard
         // is tied to WebKit's transient user activation, which an await (e.g.
         // minting a share link) outlives — a native call has no such rule.
-        .manage(clipboard::ClipboardState::default())
         .invoke_handler(tauri::generate_handler![
+            #[cfg(desktop)]
             agent_runner::detect_agents,
+            #[cfg(desktop)]
             agent_runner::run_agent,
+            #[cfg(desktop)]
             agent_runner::cancel_agent,
+            #[cfg(desktop)]
             skills_sync::skills_targets,
+            #[cfg(desktop)]
             skills_sync::skills_scan,
+            #[cfg(desktop)]
             skills_sync::skills_install,
+            #[cfg(desktop)]
             skills_sync::skills_remove,
+            #[cfg(desktop)]
             skills_sync::skills_read_folder,
             skills_sync::skills_read_zip,
+            #[cfg(desktop)]
             skills_sync::skills_export_zip,
+            #[cfg(desktop)]
             skills_sync::skills_scan_device,
+            #[cfg(desktop)]
             skills_sync::skills_read_device_skill_md,
+            #[cfg(desktop)]
             skills_sync::skills_list_device_skill_files,
+            #[cfg(desktop)]
             skills_sync::skills_read_device_skill_file,
             dashboard::query_notes,
             dashboard::list_notes_by_tag,
@@ -279,16 +302,27 @@ pub fn run() {
             dashboard::dashboard_mount_view,
             dashboard::dashboard_unmount_view,
             dashboard::dashboard_view_served,
+            #[cfg(desktop)]
             dashboard_remote::mount_dashboard_link,
+            #[cfg(desktop)]
             dashboard_remote::update_dashboard_link,
+            #[cfg(desktop)]
             dashboard_remote::unmount_dashboard_link,
+            #[cfg(desktop)]
             start_video::start_video_native,
+            #[cfg(desktop)]
             start_video::show_start_video,
+            #[cfg(desktop)]
             start_video::close_start_video,
+            #[cfg(desktop)]
             clipboard::clipboard_write,
+            #[cfg(desktop)]
             clipboard::clipboard_clear_if,
+            #[cfg(desktop)]
             relaunch::set_background_relaunch,
+            #[cfg(desktop)]
             relaunch::launched_in_background,
+            #[cfg(desktop)]
             commands::pick_vault,
             commands::open_vault,
             commands::get_last_vault,
@@ -369,9 +403,21 @@ pub fn run() {
             commands::get_server_url,
             commands::set_server_url,
             commands::get_vaults_root,
+            #[cfg(desktop)]
             commands::set_vaults_root,
+            #[cfg(desktop)]
             commands::pick_vaults_root,
+            #[cfg(desktop)]
             commands::reset_vaults_root,
+            #[cfg(target_os = "ios")]
+            cloud_drive::cloud_drive,
+            #[cfg(target_os = "ios")]
+            commands::ios_files::list_files_vaults,
+            #[cfg(target_os = "ios")]
+            commands::ios_files::reveal_files_vaults,
+            #[cfg(target_os = "ios")]
+            commands::ios_files::rename_files_vault,
+            #[cfg(desktop)]
             commands::pick_folder,
             commands::pick_files,
             commands::save_file,

@@ -6,6 +6,7 @@ import { readKnownVaults, readOrgVaults, requestTurnOnSyncAfterAuth, useStore } 
 import * as ipc from "../../lib/ipc";
 import { vaultIsEmpty } from "../../lib/vault/seed";
 import { authManager } from "../../lib/auth/authManager";
+import { supportsDesktop } from "../../lib/platformCapabilities";
 import {
   AI_CONNECT,
   existingListsOff,
@@ -146,7 +147,9 @@ const STEPS: Step[] = [
   {
     id: "ai",
     title: "Connect your AI",
-    text: "Let Claude, ChatGPT, Codex or Cursor read and write your notes.",
+    text: supportsDesktop
+      ? "Let Claude, ChatGPT, Codex or Cursor read and write your notes."
+      : "Connect an AI app through MCP to read and write your notes.",
     action: "Connect AI",
   },
   {

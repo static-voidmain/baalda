@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { formatFor, type FormatCategory } from "../../lib/formats";
 import { formatBytes } from "../../lib/health/format";
 import * as ipc from "../../lib/ipc";
+import { supportsDesktop } from "../../lib/platformCapabilities";
 import { useStore } from "../../store";
 
 /** Attachment names are `<sha256-first-16-hex>.<ext>` (see `attachments.ts`). */
@@ -126,8 +127,7 @@ export interface FileCardProps {
   reason?: string;
 }
 
-/**
- * Name, size, and the two things the OS can still do with the file.
+/** Shared by the image toolbar and the fallback card.
  *
  * "Open externally" and "Reveal" go through `ipc.openInFileManager` /
  * `ipc.revealInFileManager`, which already carry the `openPath` ↔
@@ -135,6 +135,29 @@ export interface FileCardProps {
  * scope in `capabilities/default.json`) — so no capability had to widen for
  * this card.
  */
+export function FileActions({ abs, className, children }: {
+  abs: string;
+  className: string;
+  children?: React.ReactNode;
+}) {
+  if (!supportsDesktop && !children) return null;
+  return (
+    <div className={className}>
+      {children}
+      {supportsDesktop && (
+        <>
+          <button type="button" className="ghost-pill sm" onClick={() => void ipc.openInFileManager(abs)}>
+            Open externally
+          </button>
+          <button type="button" className="ghost-pill sm" onClick={() => void ipc.revealInFileManager(abs)}>
+            {ipc.revealLabel()}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function FileCard({ path, abs, reason }: FileCardProps) {
   const [size, setSize] = useState<number | null>(null);
   const name = path.split("/").pop() ?? path;
@@ -179,22 +202,7 @@ export function FileCard({ path, abs, reason }: FileCardProps) {
             </div>
           )}
           {reason && <p className="file-card-reason">{reason}</p>}
-          <div className="file-card-actions">
-            <button
-              type="button"
-              className="ghost-pill sm"
-              onClick={() => void ipc.openInFileManager(abs)}
-            >
-              Open externally
-            </button>
-            <button
-              type="button"
-              className="ghost-pill sm"
-              onClick={() => void ipc.revealInFileManager(abs)}
-            >
-              {ipc.revealLabel()}
-            </button>
-          </div>
+          <FileActions abs={abs} className="file-card-actions" />
         </div>
       </div>
     </div>

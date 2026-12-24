@@ -17,6 +17,7 @@ vi.mock("../../ipc", () => ({
 
 import type { ApiClient } from "../../api";
 import * as ipc from "../../ipc";
+import { DESKTOP_AUTH_BEGIN, forgetServerFeatures } from "../../serverFeatures";
 import { AuthManager } from "../authManager";
 
 function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
@@ -34,6 +35,7 @@ function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
 describe("AuthManager.signInWithProvider", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    forgetServerFeatures();
   });
 
   it("drives loopback → authorize → browser → exchange → keychain", async () => {
@@ -93,6 +95,54 @@ describe("AuthManager.signInWithProvider", () => {
       expect.stringContaining("/api/desktop-auth/finish?redirect="),
       expect.stringContaining("/api/desktop-auth/finish?redirect="),
     );
+  });
+
+  it("keeps the iOS listener active in a system authentication sheet", async () => {
+    vi.mocked(ipc.googleOauthListen).mockResolvedValueOnce({
+      port: 5123, state: "test-nonce", inAppBrowser: true,
+    });
+    const api = fakeApi();
+    await new AuthManager(api).signInWithProvider("google");
+    expect(ipc.openExternal).not.toHaveBeenCalled();
+    expect(ipc.googleOauthAwait).toHaveBeenCalledWith("https://accounts.google.com/authorize?x=1");
+    expect(api.exchangeDesktopCode).toHaveBeenCalledWith("code-xyz");
+    expect(ipc.keychainSet).toHaveBeenCalledWith("session-v2:http://localhost:3010", "sess-1");
+    expect(ipc.googleOauthReturnToApp).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("uses browser-bound sign-in with inAppBrowser=%s", async (inAppBrowser) => {
+    vi.mocked(ipc.googleOauthListen).mockResolvedValueOnce({
+      port: 5123, state: "test-nonce", inAppBrowser,
+    });
+    const api = fakeApi({
+      getBaseUrl: () => "https://vault.example",
+      getHealth: async () => ({ ok: true, features: [DESKTOP_AUTH_BEGIN] }),
+    });
+    await new AuthManager(api).signInWithProvider("google");
+    const redirect = encodeURIComponent("http://127.0.0.1:5123/cb?state=test-nonce");
+    const begin = "https://vault.example/api/desktop-auth/begin?provider=google&redirect=" + redirect;
+    expect(api.socialSignInUrl).not.toHaveBeenCalled();
+    if (inAppBrowser) {
+      expect(ipc.openExternal).not.toHaveBeenCalled();
+      expect(ipc.googleOauthAwait).toHaveBeenCalledWith(begin);
+      expect(ipc.googleOauthReturnToApp).not.toHaveBeenCalled();
+    } else {
+      expect(ipc.openExternal).toHaveBeenCalledWith(begin);
+      expect(ipc.googleOauthReturnToApp).toHaveBeenCalledOnce();
+    }
+    expect(ipc.keychainSet).toHaveBeenCalledWith("session-v2:https://vault.example", "sess-1");
+  });
+
+  it("does not exchange or persist a session when the iOS sheet is cancelled", async () => {
+    vi.mocked(ipc.googleOauthListen).mockResolvedValueOnce({
+      port: 5123, state: "test-nonce", inAppBrowser: true,
+    });
+    vi.mocked(ipc.googleOauthAwait).mockRejectedValueOnce(new Error("Sign-in failed: access_denied"));
+    const api = fakeApi();
+    await expect(new AuthManager(api).signInWithProvider("google")).rejects.toThrow("access_denied");
+    expect(api.exchangeDesktopCode).not.toHaveBeenCalled();
+    expect(ipc.keychainSet).not.toHaveBeenCalled();
+    expect(ipc.openExternal).not.toHaveBeenCalled();
   });
 
   it("propagates a failure from the loopback wait (no token stored)", async () => {

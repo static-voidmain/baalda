@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSyncedFolder } from "../lib/syncedFolder";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import * as ipc from "../lib/ipc";
 import { requestTurnOnSyncAfterAuth, useStore } from "../store";
 import { authManager } from "../lib/auth/authManager";
@@ -794,7 +795,7 @@ function AccountPopover({
         <span className="menu-item-label">Connection</span>
         <span className="menu-hint">Server URL</span>
       </button>
-      <UpdateMenuRow onClose={onClose} />
+      {supportsDesktop && <UpdateMenuRow onClose={onClose} />}
 
       <div className="menu-sep" />
       <button

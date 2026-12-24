@@ -25,6 +25,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { TreeNode } from "../lib/ipc";
 import * as ipc from "../lib/ipc";
 import { measurePhysicalPerCss, physicalToCss } from "../lib/appZoom";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import {
   automaticTreeColors,
   ITEM_COLORS,
@@ -42,7 +43,7 @@ import {
   renameInOrder,
 } from "../lib/ordering";
 import { pinModified, sortTree, TREE_SORTS } from "../lib/tree/sort";
-import { isHomeNavigation, pinKey } from "../lib/pins";
+import { canUseAsHome, hasSharedHome, isHomeNavigation, pinKey } from "../lib/pins";
 import { requestNewDashboard } from "../lib/homeEvents";
 import { isBlankTreeTarget } from "../lib/tree/blankTarget";
 import { LOCK_TITLES, effectiveLockForPath, isRemovableLock, lockBlocksCaller, lockScopesByPath, type LockScope } from "../lib/locks";
@@ -990,6 +991,7 @@ export function FileTree() {
   }, []);
 
   useEffect(() => {
+    if (!supportsDesktop) return;
     let unlisten: (() => void) | undefined;
     let cancelled = false;
     const insideTree = (
@@ -1851,12 +1853,12 @@ export function FileTree() {
   const navigationGroups: ("dashboard" | "pin" | "home")[] = ["dashboard"];
   if (menu?.node && (menu.node.data.isDir || isNoteExt(menu.node.data.path))) {
     navigationGroups.push("pin");
-    if (!menu.node.data.isDir) navigationGroups.push("home");
+    if (!menu.node.data.isDir && canUseAsHome(menu.node.data.path)) navigationGroups.push("home");
   }
   const navigationActions = (kind: "dashboard" | "pin" | "home"): { label: string; run: () => void; checked?: boolean }[] => {
     if (kind === "dashboard") return [
       { label: "New dashboard…", run: () => requestNewDashboard() },
-      { label: "Add dashboard link…", run: () => requestNewDashboard("link") },
+      ...(supportsDesktop ? [{ label: "Add dashboard link…", run: () => requestNewDashboard("link") }] : []),
     ];
     if (!menu?.node) return [];
     const { path, isDir } = menu.node.data;
@@ -1877,7 +1879,7 @@ export function FileTree() {
     const personalHome = !!docId && state.personalHomeDocId === docId;
     const sharedHome = !!docId && appearance?.homeDocId === docId;
     return [
-      { label: personalHome ? appearance?.homeDocId ? "Use vault Home instead" : "Unset my Home" : "Set as my home", run: () => void state.setHome(personalHome ? null : path, "personal").catch(fail) },
+      { label: personalHome ? hasSharedHome(state.titles, appearance?.homeDocId) ? "Use vault Home instead" : "Unset my Home" : "Set as my home", run: () => void state.setHome(personalHome ? null : path, "personal").catch(fail) },
       ...(canManage && orgId ? [{ label: sharedHome ? "Unset vault Home for everyone" : "Set as vault home", run: () => void state.setHome(sharedHome ? null : path, "vault").catch(fail) }] : []),
     ];
   };
@@ -2266,24 +2268,26 @@ export function FileTree() {
           >
             Import files…
           </li>
-          <li
-            className={menuCreateBlocked ? "disabled" : undefined}
-            title={menuCreateHint}
-            onClick={() => void importFolderInto(menuDir)}
-          >
-            Import folder…
-          </li>
+          {supportsDesktop && (
+            <li
+              className={menuCreateBlocked ? "disabled" : undefined}
+              title={menuCreateHint}
+              onClick={() => void importFolderInto(menuDir)}
+            >
+              Import folder…
+            </li>
+          )}
           {/* Root menu only, and it sits where a row's reveal item sits, so the
               "get me to this on disk" action is always in the same place. */}
-          {!menu.node && (
+          {supportsDesktop && !menu.node && (
             <li className="menu-sep-item" onClick={() => void openVaultRoot()}>
               {ipc.openVaultLabel()}
             </li>
           )}
-          {menu.node && (
+          {menu.node && (supportsDesktop || !menu.node.data.isDir) && (
             <li onClick={() => void exportNode(menu.node!)}>Export…</li>
           )}
-          {menu.node && (
+          {supportsDesktop && menu.node && (
             <li onClick={() => void revealNode(menu.node!)}>
               {ipc.revealLabel()}
             </li>

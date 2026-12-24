@@ -1032,6 +1032,7 @@ code.skills-target-path {
   display: flex;
   opacity: 0;
 }
+html[data-platform="mobile"] .skills-card-more,
 .skills-card:hover .skills-card-more,
 .skills-card:focus-within .skills-card-more,
 .skills-card-more:has(.row-more-btn.open) {

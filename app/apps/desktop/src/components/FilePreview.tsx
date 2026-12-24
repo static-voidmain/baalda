@@ -20,7 +20,6 @@
 // what nothing foresaw, including a lazy chunk that fails to load.
 
 import { lazy, Suspense, useState } from "react";
-import * as ipc from "../lib/ipc";
 import { openImageLightbox } from "../lib/imageLightbox";
 import { clampZoom, zoomIn, zoomKeyAction, zoomOut } from "../lib/imageZoom";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -28,7 +27,7 @@ import { useStore } from "../store";
 import { viewerFor, type ViewerKind } from "../lib/formats";
 import { HtmlView } from "./HtmlView";
 import { RemoteDashboardView } from "./RemoteDashboardView";
-import { FileCard } from "./viewers/FileCard";
+import { FileActions, FileCard } from "./viewers/FileCard";
 import { ViewerErrorBoundary } from "./viewers/ErrorBoundary";
 import type { ViewerProps } from "./viewers/types";
 
@@ -85,27 +84,13 @@ function NativeView({ path, abs, src, kind }: ViewerProps & { kind: "image" | "p
         setZoom((z) => (action === "reset" ? 1 : action === "in" ? zoomIn(z) : zoomOut(z)));
       }}
     >
-      <div className="file-preview-toolbar">
+      <FileActions abs={abs} className="file-preview-toolbar">
         {zoom !== 1 && (
           <button type="button" className="ghost-pill sm" onClick={() => setZoom(1)}>
             {Math.round(clampZoom(zoom) * 100)}%
           </button>
         )}
-        <button
-          type="button"
-          className="ghost-pill sm"
-          onClick={() => void ipc.openInFileManager(abs)}
-        >
-          Open externally
-        </button>
-        <button
-          type="button"
-          className="ghost-pill sm"
-          onClick={() => void ipc.revealInFileManager(abs)}
-        >
-          {ipc.revealLabel()}
-        </button>
-      </div>
+      </FileActions>
       <div className="file-preview-body">
         <img
           className="file-preview-img"

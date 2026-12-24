@@ -4,6 +4,7 @@ import { useStore } from "../store";
 import { effectiveHomeNote, isDashboard } from "../lib/pins";
 import { readNote, onFileChanged } from "../lib/ipc";
 import { requestNewDashboard } from "../lib/homeEvents";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import { DASHBOARD_TEMPLATES } from "../lib/dashboard/templates";
 import { toast } from "../lib/toast";
 import { DashboardTemplateGallery } from "./DashboardTemplateGallery";
@@ -61,13 +62,13 @@ export function VaultDashboardsTab({ onClose, onNew, resetToken = 0 }: { onClose
   };
   return <div className="vault-dashboards">
     {st.homeSectionHidden && <button className="secondary vault-dashboards-restore-home" type="button" onClick={() => st.setHomeSectionHidden(false)}>Show Home in sidebar</button>}
-    <p className="vault-dashboards-description">Choose a dashboard for your Home. Preview a design, then make it yours with Claude or Codex.</p>
+    <p className="vault-dashboards-description">Choose a dashboard for your Home.{supportsDesktop && " Preview a design, then make it yours with Claude or Codex."}</p>
     <DashboardTemplateGallery key={resetToken} saved={saved} currentId={currentId} disabled={busy} onUse={(t) => void useTemplate(t.id)}
       onOpen={(path) => { void st.openNoteByPath(path).then(onClose).catch((e) => toast(String(e), "error")); }}
       onUnset={canUnset ? () => {
         setBusy(true);
         void st.setHome(null, st.personalHomeDocId ? "personal" : "vault").catch((e) => toast(String(e), "error")).finally(() => setBusy(false));
       } : undefined} />
-    <button className="vault-dashboards-link" type="button" onClick={() => { onClose(); requestNewDashboard("link", { setAsHome:!home }); }}>Add a dashboard from a link ↗</button>
+    {supportsDesktop && <button className="vault-dashboards-link" type="button" onClick={() => { onClose(); requestNewDashboard("link", { setAsHome:!home }); }}>Add a dashboard from a link ↗</button>}
   </div>;
 }

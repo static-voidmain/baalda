@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api";
 import * as ipc from "../ipc";
+import { supportsDesktop } from "../platformCapabilities";
 import type { SkillTarget, SkillTargetInfo } from "../ipc";
 import { serverFeatures } from "../serverFeatures";
 import { toast } from "../toast";
@@ -161,6 +162,7 @@ export function startSkillsSync({
   /** The signed-in user, stamped into every marker; another user's copies are foreign. */
   userId: string;
 }): () => void {
+  if (!supportsDesktop) return () => {};
   const serverUrl = normalizeServerUrl(getServerUrl());
   let stopped = false;
   let paused = false;
