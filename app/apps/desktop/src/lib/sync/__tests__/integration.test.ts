@@ -46,7 +46,13 @@ describe.skipIf(!RUN)("client↔server integration", () => {
     const org = await a.createOrganization({ name: `IT ${stamp}`, slug: `it-${stamp}` });
     await a.setActiveOrganization(org.id);
     const vault = await a.createVault({ name: `Vault ${stamp}`, organizationId: org.id });
-    const note = await a.createNote({ vaultId: vault.id, relPath: "shared/doc.md", title: "Doc" });
+    const parent = await a.createFolder({ vaultId: vault.id, name: "shared", path: "shared" });
+    const note = await a.createNote({
+      vaultId: vault.id,
+      folderId: parent.id,
+      relPath: "shared/doc.md",
+      title: "Doc",
+    });
     const docId = note.docId ?? note.id;
 
     // ---- User B (member, view-only) ----
@@ -134,7 +140,13 @@ describe.skipIf(!RUN)("client↔server integration", () => {
     const org = await a.createOrganization({ name: `FL ${stamp}`, slug: `fl-${stamp}` });
     await a.setActiveOrganization(org.id);
     const vault = await a.createVault({ name: `FlVault ${stamp}`, organizationId: org.id });
-    const note = await a.createNote({ vaultId: vault.id, relPath: "n/flush.md", title: "F" });
+    const parent = await a.createFolder({ vaultId: vault.id, name: "n", path: "n" });
+    const note = await a.createNote({
+      vaultId: vault.id,
+      folderId: parent.id,
+      relPath: "n/flush.md",
+      title: "F",
+    });
     const docId = note.docId ?? note.id;
 
     let pending = false;
@@ -178,7 +190,11 @@ describe.skipIf(!RUN)("client↔server integration", () => {
 
     // ---- User B joins the vault (member) ----
     const b = new ApiClient({ baseUrl: SERVER });
-    await b.signUp({ email: `att-b-${stamp}@it.test`, password: "password123", name: "Member B" });
+    const { user: bUser } = await b.signUp({
+      email: `att-b-${stamp}@it.test`,
+      password: "password123",
+      name: "Member B",
+    });
     await a.inviteMember({ email: `att-b-${stamp}@it.test`, role: "member", organizationId: org.id });
     const pending = await a.listInvitations(org.id);
     const invite = pending.find((i) => i.email === `att-b-${stamp}@it.test`) ?? pending[0];
@@ -206,6 +222,16 @@ describe.skipIf(!RUN)("client↔server integration", () => {
     });
     expect(dup.deduped).toBe(true);
     expect(dup.id).toBe(up.id);
+
+    // A private vault exposes no attachments to a member without a grant.
+    expect(await b.listVaultBlobs(vault.id)).toHaveLength(0);
+    await a.createShare({
+      resourceType: "vault",
+      resourceId: org.id,
+      principalType: "user",
+      principalId: bUser.id,
+      permission: "view",
+    });
 
     // ---- B lists + downloads; bytes are identical ----
     const list = await b.listVaultBlobs(vault.id);

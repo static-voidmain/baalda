@@ -145,17 +145,6 @@ describe.skipIf(!RUN)("multi-user collaboration (live server)", () => {
       folderId: folder.id,
     });
     teamDocId = noteDocId(teamNote);
-
-    // New vaults are PRIVATE by default (no org-wide grant). These tests
-    // exercise team collaboration, so the owner shares the whole vault with
-    // the team ("Open" = org-wide edit) — the same action AccessPanel performs
-    // via setVaultPosture. Without this, members correctly resolve to "none".
-    await owner.createShare({
-      resourceType: "vault",
-      resourceId: orgId,
-      principalType: "org",
-      permission: "edit",
-    });
   }, 30_000);
 
   // ── 1. Invite → accept ────────────────────────────────────────────────────
@@ -181,6 +170,15 @@ describe.skipIf(!RUN)("multi-user collaboration (live server)", () => {
     const session = await member.getSession();
     memberId = session!.user.id;
     expect(session?.activeOrganizationId).toBe(orgId);
+
+    // Vault defaults are private. Share directly with the accepted member.
+    await owner.createShare({
+      resourceType: "vault",
+      resourceId: orgId,
+      principalType: "user",
+      principalId: memberId,
+      permission: "edit",
+    });
 
     // Both people appear in the member list (the Access panel / avatar data).
     const members = await owner.listMembers(orgId);
@@ -210,8 +208,7 @@ describe.skipIf(!RUN)("multi-user collaboration (live server)", () => {
     const vaults = await owner.listVaults();
     expect(vaults.filter((v) => (v.organizationId ?? v.organization_id) === orgId)).toHaveLength(1);
 
-    // The vault was shared with the team (Open) in setup, so a plain member
-    // inherits edit access.
+    // The member inherits edit access from their vault-wide grant.
     const tok = await member.syncToken(welcomeDocId);
     expect(tok.readOnly).toBe(false);
   }, 30_000);
@@ -421,7 +418,7 @@ describe.skipIf(!RUN)("multi-user collaboration (live server)", () => {
     const res = await owner.resolveAccess("file", welcomeDocId);
     const byId = new Map(res.members.map((m) => [m.userId, m]));
     expect(byId.get(ownerId)?.permission).toBe("edit"); // owner/admin
-    expect(byId.get(memberId)?.permission).toBe("edit"); // via the vault-wide team grant
+    expect(byId.get(memberId)?.permission).toBe("edit"); // via the vault-wide member grant
   }, 30_000);
 
   // ── 8. Outsiders stay out ─────────────────────────────────────────────────
@@ -454,10 +451,15 @@ describe.skipIf(!RUN)("multi-user collaboration (live server)", () => {
 
     memberFs.config = null;
     memberFs.files.clear();
+    // The API rejects creation with 403. Reconcile wraps it in the message
+    // displayed to members waiting for the owner to share a collection.
+    await expect(
+      member.createVault({ organizationId: org2.id, name: "riley-folder" }),
+    ).rejects.toMatchObject({ status: 403 });
     const reg = new VaultRegistry(member);
     await expect(
       reconcileWithTree(reg, { organizationId: org2.id, vaultName: "riley-folder" }, { id: "root", name: "riley-folder", path: "", isDir: true, children: [] }),
-    ).rejects.toMatchObject({ status: 403 });
+    ).rejects.toThrow("No accessible note collection in this vault yet. Only vault owner/admin can create vaults");
     // No stray vault appeared.
     const vaults = await owner.listVaults();
     expect(
