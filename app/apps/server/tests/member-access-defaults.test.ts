@@ -8,10 +8,12 @@ import { effectivePermission } from "../src/permissions/resolver.js";
 import { listReadableDocsInVault } from "../src/permissions/vault-docs.js";
 import { resetDb } from "./helpers/db.js";
 import {
+  seedFile,
   seedFolder,
   seedMember as seedMemberRow,
   seedNote,
   seedOrg,
+  seedShare,
   seedUser,
   seedVault,
   seedVaultGrant,
@@ -84,6 +86,29 @@ describe("future-member access snapshots", () => {
 
     expect(await effectivePermission(joiner, doc)).toBe("edit");
     expect(await listReadableDocsInVault(joiner, vault)).toContain(doc);
+  });
+
+  it("lists notes and files in the join millisecond exactly as the resolver does", async () => {
+    const { org, vault, folder, doc } = await fixture();
+    const file = await seedFile(vault, folder, "Existing/file.png");
+    const joiner = await seedUser(`joiner-${randomUUID()}@test.dev`);
+    await seedMember(org, joiner, "member");
+    // PostgreSQL keeps microseconds. Both items predate the snapshot but
+    // share its millisecond when the resolver reads them as JavaScript Dates.
+    await pool.query(
+      `UPDATE member_access_snapshots SET snapshot_at = '2026-01-01 00:00:00.123900+00'
+        WHERE organization_id = $1 AND user_id = $2`,
+      [org, joiner],
+    );
+    await pool.query("UPDATE notes SET created_at = '2026-01-01 00:00:00.123100+00' WHERE id = $1", [doc]);
+    await pool.query("UPDATE files SET created_at = '2026-01-01 00:00:00.123200+00' WHERE id = $1", [file]);
+
+    for (const id of [doc, file]) expect(await effectivePermission(joiner, id)).toBe("none");
+    expect(await listReadableDocsInVault(joiner, vault)).toEqual(new Set());
+
+    await seedShare(org, "folder", folder, joiner, "view");
+    for (const id of [doc, file]) expect(await effectivePermission(joiner, id)).toBe("view");
+    expect(await listReadableDocsInVault(joiner, vault)).toEqual(new Set([doc, file]));
   });
 
   it("applies the snapshot only to pre-join content", async () => {

@@ -932,14 +932,19 @@ async function listDocsInVault(
   // level replaces, so it is ignored when they have one.
   const snapshot = personal !== null ? null : await memberAccessSnapshot(db, organizationId, userId);
   if (snapshot) {
+    // A private snapshot must withhold the whole join millisecond, just
+    // like the resolver's JavaScript Dates. Keep positive grants unchanged.
+    const atJoin = snapshot.mode === "private"
+      ? "date_trunc('milliseconds', created_at) <= $2"
+      : "created_at <= $2";
     const existingRows = await db.query<{ id: string }>(
       opts.deleted
         ? `SELECT id FROM notes
-            WHERE vault_id = $1 AND ${livePredicate} AND created_at <= $2`
+            WHERE vault_id = $1 AND ${livePredicate} AND ${atJoin}`
         : `SELECT id FROM notes
-            WHERE vault_id = $1 AND ${livePredicate} AND created_at <= $2
+            WHERE vault_id = $1 AND ${livePredicate} AND ${atJoin}
            UNION ALL
-           SELECT id FROM files WHERE vault_id = $1 AND created_at <= $2`,
+           SELECT id FROM files WHERE vault_id = $1 AND ${atJoin}`,
       [vaultId, snapshot.snapshotAt],
     );
     const existing = new Set(existingRows.rows.map((row) => row.id));
@@ -984,7 +989,7 @@ async function listDocsInVault(
                     AND access_revision > $4))
          )
          SELECT n.id FROM notes n
-          WHERE n.vault_id = $2 AND n.${livePredicate} AND n.created_at <= $5
+          WHERE n.vault_id = $2 AND n.${livePredicate} AND date_trunc('milliseconds', n.created_at) <= $5
             AND (n.folder_id IN (SELECT id FROM subtree)
               OR n.id IN (SELECT id FROM allowed_files)
               OR EXISTS (SELECT 1 FROM vault_grant))
@@ -993,7 +998,7 @@ async function listDocsInVault(
              ? ""
              : `UNION
                 SELECT f.id FROM files f
-                 WHERE f.vault_id = $2 AND f.created_at <= $5
+                 WHERE f.vault_id = $2 AND date_trunc('milliseconds', f.created_at) <= $5
                    AND (f.folder_id IN (SELECT id FROM subtree)
                      OR f.id IN (SELECT id FROM allowed_files)
                      OR EXISTS (SELECT 1 FROM vault_grant))`
