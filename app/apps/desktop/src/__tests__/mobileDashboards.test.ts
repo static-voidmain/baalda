@@ -13,7 +13,12 @@ import { useStore } from "../store";
 
 vi.mock("../lib/platformCapabilities", () => ({ supportsDesktop: false }));
 vi.mock("../lib/auth/authManager", () => ({ authManager: { getServerUrl: () => "http://localhost:3010", api: {} }, api: {} }));
-vi.mock("../lib/sync/docSession", () => ({ syncManager: { isSyncable: () => false, registry: { getMappingCi: () => null } } }));
+vi.mock("../lib/sync/docSession", () => ({
+  syncManager: {
+    isSyncable: () => false,
+    registry: { getMappingCi: () => null, isAuthoredByMe: (path: string) => path === html.path },
+  },
+}));
 vi.mock("../lib/bridge", () => ({ bridgeManager: {} }));
 
 const initial = useStore.getInitialState();
@@ -71,6 +76,7 @@ it("keeps the Home gallery available and ignores link creation events", async ()
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   await act(async () => requestNewDashboard(undefined, { manage: true }));
   expect(document.querySelector(".vault-dashboards .dashboard-gallery")).not.toBeNull();
+  expect(ipc.readNote).toHaveBeenCalledWith(html.path, 1);
   expect(document.querySelector(".vault-dashboards-link")).toBeNull();
   expect(document.querySelector(".vault-dashboards")?.textContent).not.toMatch(/Claude|Codex/);
   await act(async () => requestNewDashboard());
