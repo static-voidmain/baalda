@@ -19,6 +19,7 @@
 // again.
 
 import { focusPageWebview, focusThisWindow, onWindowFocusChanged, wakePage, windowIsFocused } from "./ipc";
+import { supportsDesktop } from "./platformCapabilities";
 
 /** Time for the page to hear about a change of window by itself. */
 const SETTLE_MS = 200;
@@ -100,6 +101,7 @@ export async function claimPageFocus(): Promise<boolean> {
 
 /** At start (and after a reload) and every time the window comes to the front. Returns a stop. */
 export function initPageFocus(): () => void {
+  if (!supportsDesktop) return () => {};
   void claimPageFocus();
   let stopped = false;
   let unlisten: (() => void) | null = null;

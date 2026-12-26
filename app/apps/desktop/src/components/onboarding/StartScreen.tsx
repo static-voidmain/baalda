@@ -9,6 +9,7 @@ import { toast } from "../../lib/toast";
 import type { TreeNode, VaultEpoch } from "../../lib/ipc";
 import { vaultIsEmpty, writeStarterNotes } from "../../lib/vault/seed";
 import { useAiSetupUrl } from "../../lib/aiSetupUrl";
+import { supportsDesktop } from "../../lib/platformCapabilities";
 import { personalizePrompt, removeTemplate, setupPrompt, VAULT_TEMPLATES, writeTemplate, type VaultTemplate } from "../../lib/vault/templates";
 import { startGettingStarted } from "./GettingStarted";
 import { clearStartDone, markStartDone, requestGuidesSettingAfterAuth } from "../../lib/gettingStarted";
@@ -107,6 +108,7 @@ export function openStartAgain(): void {
 }
 /** Open the start pop-up on a step (the empty vault's cards use this). */
 export function openStart(step: StartStep): void {
+  if (step === "ai" && !supportsDesktop) return;
   nextStep = step;
   openedFromEmpty = true;
   useStore.getState().setStartChoice(true);
@@ -114,7 +116,7 @@ export function openStart(step: StartStep): void {
 
 /**
  * "How do you want to start?" Right after a new vault is created it pops up
- * over the app; the same three ways show in an empty vault (`EmptyVaultStart`).
+ * over the app; the same ways show in an empty vault (`EmptyVaultStart`).
  */
 export function StartScreen() {
   const open = useStore((s) => s.startChoice);
@@ -132,7 +134,7 @@ export function StartScreen() {
   }
   return (
     <>
-    <StartVideoHost />
+    {supportsDesktop && <StartVideoHost />}
     <AnimatePresence>
       {open && ctx && (
         <StartModal
@@ -343,7 +345,7 @@ function StartModal({ initial, fromEmpty, again = false, onDone }: { initial: St
         if (!picked) return;
         // The same one, already in the vault: straight on to its last step.
         if (written?.id === picked.id) return goTo("personalize");
-        void start((epoch) => writeTemplate(picked, name, epoch), `template:${picked.title}`, true, picked);
+        void start((epoch) => writeTemplate(picked, name, epoch), `template:${picked.title}`, supportsDesktop, picked);
       },
     },
     // Copying is up to them: the vault is ready either way.
@@ -367,7 +369,7 @@ function StartModal({ initial, fromEmpty, again = false, onDone }: { initial: St
       paneKey={screen}
       dir={dir}
       step={ORDER[screen] + 1}
-      total={screen === "template" || screen === "personalize" ? 3 : 2}
+      total={supportsDesktop && (screen === "template" || screen === "personalize") ? 3 : 2}
       // The template is written by then: nothing to go back to.
       back={
         canBack && !(screen === "copy" && build.reached)
@@ -386,25 +388,27 @@ function StartModal({ initial, fromEmpty, again = false, onDone }: { initial: St
             <>
               <div className="st-head-row">
                 <StepHead id="st-title" title="How do you want to start?" sub="Pick one. You can change everything later." />
-                <WatchVideoButton />
+                {supportsDesktop && <WatchVideoButton />}
               </div>
               <div className="st-ways">
-                <Way
-                  onPick={() => {
-                    setBusy(true);
-                    void undoTemplate()
-                      .then((ok) => ok && goTo("copy"))
-                      .finally(() => setBusy(false));
-                  }}
-                  disabled={busy}
-                  icon={<span className="st-opt-icon ob-tile-green"><BrainCircuitIcon size={22} /></span>}
-                  title="With your AI"
-                  pill="Recommended"
-                  action="Set up with AI"
-                  main
-                  text="Your AI asks about your work, then builds the vault for you."
-                  points={["Folders made for your work", "Claude Code, Codex or Cursor", "Or the Claude desktop app"]}
-                />
+                {supportsDesktop && (
+                  <Way
+                    onPick={() => {
+                      setBusy(true);
+                      void undoTemplate()
+                        .then((ok) => ok && goTo("copy"))
+                        .finally(() => setBusy(false));
+                    }}
+                    disabled={busy}
+                    icon={<span className="st-opt-icon ob-tile-green"><BrainCircuitIcon size={22} /></span>}
+                    title="With your AI"
+                    pill="Recommended"
+                    action="Set up with AI"
+                    main
+                    text="Your AI asks about your work, then builds the vault for you."
+                    points={["Folders made for your work", "Claude Code, Codex or Cursor", "Or the Claude desktop app"]}
+                  />
+                )}
                 <Way
                   onPick={() => goTo("template")}
                   disabled={busy}
@@ -529,9 +533,10 @@ function TemplatePicker({
 }) {
   const group = useRef<HTMLDivElement>(null);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const move = { ArrowRight: 1, ArrowDown: 2, ArrowLeft: -1, ArrowUp: -2 }[e.key];
-    if (!move) return;
     const radios = [...(group.current?.querySelectorAll<HTMLButtonElement>("[role=radio]") ?? [])];
+    const columns = !supportsDesktop && radios[0]?.offsetTop !== radios[1]?.offsetTop ? 1 : 2;
+    const move = { ArrowRight: 1, ArrowDown: columns, ArrowLeft: -1, ArrowUp: -columns }[e.key];
+    if (!move) return;
     const from = radios.indexOf(document.activeElement as HTMLButtonElement);
     const to = from + move;
     if (from < 0 || !radios[to]) return;

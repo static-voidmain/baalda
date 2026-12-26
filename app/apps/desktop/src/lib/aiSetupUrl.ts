@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { authManager } from "./auth/authManager";
 import { trustedGuideUrl } from "./serverFeatures";
+import { supportsDesktop } from "./platformCapabilities";
 import { useStore } from "../store";
 
 export const DEFAULT_AI_SETUP_URL = "https://baalda.com/skills/setup.md";
@@ -34,7 +35,7 @@ export function useAiSetupUrl(): string {
   const serverUrl = useStore((s) => s.serverUrl);
   const [url, setUrl] = useState(() => (serverUrl && known.get(serverUrl)) || DEFAULT_AI_SETUP_URL);
   useEffect(() => {
-    if (!serverUrl) return;
+    if (!supportsDesktop || !serverUrl) return;
     let live = true;
     const cached = known.get(serverUrl);
     if (cached) setUrl(cached);

@@ -5,6 +5,7 @@
    recovery), so nothing here re-implements a vault action. */
 import type { ReactNode } from "react";
 import type { BillingUsageVault } from "../lib/api";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import {
   orderPageActions,
   VAULT_SETTINGS_UNAVAILABLE_HINT,
@@ -240,11 +241,13 @@ export function LocalVaultPage({
             {turningOnSync ? "Turning on…" : signedIn ? "Turn on" : "Sign in"}
           </AsyncButton>
         </ActionRow>
-        <ActionRow title={openFolderLabel} description="See this vault's notes and files in their folder.">
-          <AsyncButton className="ghost-pill sm" disabled={busy || !!folderMissing} onClick={onOpenFolder}>
-            Open
-          </AsyncButton>
-        </ActionRow>
+        {supportsDesktop && (
+          <ActionRow title={openFolderLabel} description="See this vault's notes and files in their folder.">
+            <AsyncButton className="ghost-pill sm" disabled={busy || !!folderMissing} onClick={onOpenFolder}>
+              Open
+            </AsyncButton>
+          </ActionRow>
+        )}
         {ordered.map((a) => (
           <ActionRow key={a.key} title={a.label} description={a.title ?? ""} danger={a.danger}>
             <AsyncButton

@@ -160,7 +160,7 @@ export class AuthManager {
     const stillWanted = () => {
       if (flow !== this.providerFlow || server !== this.serverUrl) throw new Error("Sign-in cancelled");
     };
-    const { port, state } = await ipc.googleOauthListen();
+    const { port, state, inAppBrowser } = await ipc.googleOauthListen();
     // Embed the loopback listener's single-use nonce in the callback URL. The
     // server's `finish` only sets `code`/`error`, so this `state` survives the
     // round-trip and the Rust listener rejects any callback that doesn't echo
@@ -181,12 +181,13 @@ export class AuthManager {
       ? `${server}/api/desktop-auth/begin?provider=${encodeURIComponent(provider)}&redirect=${encodeURIComponent(redirect)}`
       : await this.api.socialSignInUrl(provider, callbackURL, callbackURL);
     stillWanted();
-    await ipc.openExternal(authorizeUrl);
-    const code = await ipc.googleOauthAwait();
+    if (!inAppBrowser) await ipc.openExternal(authorizeUrl);
+    const code = await ipc.googleOauthAwait(inAppBrowser ? authorizeUrl : undefined);
     stillWanted();
     const { user, token } = await this.api.exchangeDesktopCode(code);
     this.waiting = false;
     if (token) await ipc.keychainSet(key, token);
+    if (inAppBrowser) return user;
     // Return only after the exchange and keychain write have succeeded. This
     // invokes the running native process directly, so dev/staging/production
     // installs cannot steal the handoff through a shared URL scheme. Focus is

@@ -1,4 +1,5 @@
 import { clipboardClearSecret, clipboardWrite, clipboardWriteSecret } from "./ipc";
+import { supportsDesktop } from "./platformCapabilities";
 
 /**
  * Clipboard write that survives an `await` before it.
@@ -16,11 +17,13 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 async function copyWith(text: string, native: (text: string) => Promise<void>): Promise<boolean> {
-  try {
-    await native(text);
-    return true;
-  } catch {
-    /* not running under Tauri (tests, plain browser) — fall through */
+  if (supportsDesktop) {
+    try {
+      await native(text);
+      return true;
+    } catch {
+      /* not running under Tauri (tests, plain browser) — fall through */
+    }
   }
   try {
     await navigator.clipboard.writeText(text);
@@ -48,7 +51,9 @@ async function copyWith(text: string, native: (text: string) => Promise<void>): 
 /** How long a copied secret (the vault key words) stays on the clipboard. */
 export const SENSITIVE_CLIPBOARD_CLEAR_MS = 60_000;
 /** The toast after copying one. */
-export const SENSITIVE_COPIED_MESSAGE = "Copied. Cleared from the clipboard in 60 seconds.";
+export const SENSITIVE_COPIED_MESSAGE = supportsDesktop
+  ? "Copied. Cleared from the clipboard in 60 seconds."
+  : "Copied. After pasting, copy something else to clear this secret.";
 
 export interface ClipboardClearDeps {
   /** Clear the secret the app wrote last, if the clipboard still holds it. */
@@ -100,6 +105,6 @@ const sensitiveClearer = createClipboardClearer({
  */
 export async function copySensitiveText(text: string): Promise<boolean> {
   const ok = await copyWith(text, (t) => clipboardWriteSecret(t));
-  if (ok) sensitiveClearer.schedule();
+  if (ok && supportsDesktop) sensitiveClearer.schedule();
   return ok;
 }

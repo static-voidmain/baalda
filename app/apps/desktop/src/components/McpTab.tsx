@@ -8,6 +8,7 @@ import * as ipc from "../lib/ipc";
 import { isManagedServer, serverFeatures, TOKEN_END_DATE } from "../lib/serverFeatures";
 import { APP_CHANNEL } from "../lib/deepLinkScheme";
 import { AGENT_ACCOUNTS_FEATURE } from "../lib/agents";
+import { supportsDesktop } from "../lib/platformCapabilities";
 import { toast } from "../lib/toast";
 import { copySensitiveText, SENSITIVE_COPIED_MESSAGE } from "../lib/clipboard";
 import { useStore } from "../store";
@@ -344,7 +345,7 @@ export function NewMcpTokenDialog({
     title: "New access token",
     done: "Your new token",
     intro: "Name it after the app that will use it, so you can tell your tokens apart later.",
-    placeholder: "e.g. Claude Desktop",
+    placeholder: supportsDesktop ? "e.g. Claude Desktop" : "e.g. My assistant",
     create: "Create token",
     fallbackName: "MCP token",
   };
@@ -353,7 +354,7 @@ export function NewMcpTokenDialog({
   const [canEnd, setCanEnd] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ name: string; token: string; copyable?: boolean } | null>(preMinted ?? null);
-  const [client, setClient] = useState<Client>("claude");
+  const [client, setClient] = useState<Client>(supportsDesktop ? "claude" : "other");
   const createRef = useRef<HTMLButtonElement | null>(null);
 
   // An older server takes no end date, and would make a token without one.
@@ -486,7 +487,7 @@ export function NewMcpTokenDialog({
             </p>
             <CopyField value={created.token} label="token" wrap />
 
-            <div className="mcp-setup-head">
+            {supportsDesktop && <div className="mcp-setup-head">
               <span className="mcp-setup-title">Set it up in</span>
               <div className="member-access-view mcp-client-tabs" role="tablist">
                 {CLIENTS.map((c) => (
@@ -502,9 +503,9 @@ export function NewMcpTokenDialog({
                   </button>
                 ))}
               </div>
-            </div>
+            </div>}
 
-            <div className="mcp-setup-body" role="tabpanel">
+            <div className="mcp-setup-body" role={supportsDesktop ? "tabpanel" : undefined}>
               {client === "claude" ? (
                 <>
                   <CopyBlock value={claudeSnippet} label="Claude Code command" />

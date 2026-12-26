@@ -1,5 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { FilesVaults } from "./components/FilesVaults";
+import { supportsDesktop } from "./lib/platformCapabilities";
 
 // Design system: fonts (all bundled offline, no runtime CDN) + tokens.
 // Open Sauce Two (body/UI, local woff2), Radio Canada Big (display headings,
@@ -74,6 +76,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
         caption buttons stay outside, so the window can still be closed. */}
     <ErrorBoundary label="Baalda" fallback={(error) => <AppCrashFallback error={error} />} onError={logAppCrash}>
       <App />
+      {!supportsDesktop && <FilesVaults />}
     </ErrorBoundary>
     <WindowsControls />
     <UpgradeDialogHost />
