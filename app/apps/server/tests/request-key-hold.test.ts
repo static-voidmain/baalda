@@ -170,7 +170,8 @@ describe("request keys warm the cache (no vault channel)", () => {
     try {
       capture.touch(s.vaultId, s.docId, s.owner.userId);
       await capture.flush(s.docId);
-      await capture.settled();
+      // Finish the last-editor write before the next test locks the tables.
+      await capture.drain();
     } finally {
       capture.stop();
     }
