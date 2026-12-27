@@ -1064,7 +1064,7 @@ interface AppStore {
    *  only copy. */
   deleteLocalVault: (path: string, filesId?: string) => Promise<void>;
   /** Detach from the open local folder and drop to the empty/welcome state. */
-  closeLocalVault: () => void;
+  closeLocalVault: (opts?: { keepLastVault?: boolean }) => void;
   /** Another app (the command line) took this vault's folder: stop syncing it here. */
   stopSyncForOtherApp: (host: string | null) => void;
   /** Bumped whenever a vault delete changes this device's recents, so every
@@ -5577,7 +5577,8 @@ export const useStore = create<AppStore>((set, get) => ({
     // a signed-in session with a local folder open used to skip this, so the
     // app kept (and later tried to reopen) a folder that was in the Trash.
     if (get().vault?.path === path) {
-      get().closeLocalVault();
+      // On iOS, Rust clears last_vault after the move. A separate write can race it.
+      get().closeLocalVault({ keepLastVault: !supportsDesktop });
     }
     // Move the folder (and all its notes) to the OS trash; this also forgets it
     // from recents and drops a `current` link to it. Destructive — the UI gates
@@ -5604,7 +5605,7 @@ export const useStore = create<AppStore>((set, get) => ({
     set({ syncEnabled: false, syncTakenBy: { epoch: vault.epoch, host } });
   },
 
-  closeLocalVault: () => {
+  closeLocalVault: (opts) => {
     // Detach from the open local folder and drop to the welcome/empty state.
     leaveVaultSync();
     get().closeNote();
@@ -5614,6 +5615,7 @@ export const useStore = create<AppStore>((set, get) => ({
       ...vaultScopedSyncReset(),
       pendingVaultFolder: null,
     });
+    if (opts?.keepLastVault) return;
     // The welcome screen is now the state to restore: without this, a reload
     // auto-reopens the folder the user just closed (App.tsx's launch reopen
     // reads `last_vault`, which still pointed here).

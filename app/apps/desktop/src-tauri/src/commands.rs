@@ -229,7 +229,8 @@ fn load_config_from_disk(app: &AppHandle) -> AppConfig {
 /// The app config, from `AppState`'s cache after the first read (see
 /// `AppState::config` for why the cache is sound).
 fn read_config(app: &AppHandle, state: &State<AppState>) -> AppConfig {
-    if let Some(cfg) = state.config.lock().unwrap().as_ref() {
+    let mut cache = state.config.lock().unwrap();
+    if let Some(cfg) = cache.as_ref() {
         return cfg.clone();
     }
     let cfg = load_config_from_disk(app);
@@ -238,7 +239,7 @@ fn read_config(app: &AppHandle, state: &State<AppState>) -> AppConfig {
         Ok(root) => cfg.resolve_ios_vault_paths(&root),
         Err(_) => cfg,
     };
-    *state.config.lock().unwrap() = Some(cfg.clone());
+    *cache = Some(cfg.clone());
     cfg
 }
 
@@ -258,10 +259,16 @@ fn write_settings_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 fn write_config(app: &AppHandle, state: &State<AppState>, cfg: &AppConfig) -> AppResult<()> {
-    let p = config_path(app)?;
-    write_settings_file(&p, serde_json::to_string_pretty(cfg)?.as_bytes())
-        .map_err(io_ctx("write the settings file", &p))?;
-    *state.config.lock().unwrap() = Some(cfg.clone());
+    save_config_at(&config_path(app)?, state, cfg)
+}
+
+fn save_config_at(path: &Path, state: &AppState, cfg: &AppConfig) -> AppResult<()> {
+    // The temporary path is per process. Hold the same lock through the rename
+    // and cache update so overlapping vault commands cannot publish out of order.
+    let mut cache = state.config.lock().unwrap();
+    write_settings_file(path, serde_json::to_string_pretty(cfg)?.as_bytes())
+        .map_err(io_ctx("write the settings file", path))?;
+    *cache = Some(cfg.clone());
     Ok(())
 }
 
@@ -3736,6 +3743,33 @@ mod agent_info_tests {
         std::fs::create_dir_all(busy.join("x")).unwrap();
         assert!(write_settings_file(&busy, b"{}").is_err());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn concurrent_vault_settings_writes_leave_disk_and_cache_in_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let state = AppState::default();
+        let ready = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for i in 0..8 {
+                let path = &path;
+                let state = &state;
+                let ready = &ready;
+                scope.spawn(move || {
+                    let cfg = AppConfig {
+                        last_vault: Some(format!("Vault {i}")),
+                        ..Default::default()
+                    };
+                    ready.wait();
+                    save_config_at(path, state, &cfg).unwrap();
+                });
+            }
+        });
+        let saved: AppConfig = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let cache = state.config.lock().unwrap();
+        assert_eq!(saved.last_vault, cache.as_ref().unwrap().last_vault);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

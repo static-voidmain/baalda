@@ -106,7 +106,8 @@ function FilesDialog({ request, revision }: {
     if (action === "delete") {
       await state.deleteLocalVault(folder.path, folder.id);
     } else {
-      if (active) state.closeLocalVault();
+      // Rust follows last_vault by folder identity across the move, even if the app quits.
+      if (active) state.closeLocalVault({ keepLastVault: true });
       let path: string;
       try {
         path = await ipc.renameFilesVault(folder, name.trim());

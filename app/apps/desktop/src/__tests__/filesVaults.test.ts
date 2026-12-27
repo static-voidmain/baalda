@@ -11,7 +11,7 @@ import { useStore } from "../store";
 vi.mock("../lib/platformCapabilities", () => ({ supportsDesktop: false }));
 vi.mock("../lib/bridge", () => ({ bridgeManager: { currentBridge: () => null } }));
 vi.mock("../lib/auth/authManager", () => ({ authManager: { getServerUrl: () => "http://localhost:3010", api: {} }, api: {} }));
-vi.mock("../lib/sync/docSession", () => ({ syncManager: { registry: {} } }));
+vi.mock("../lib/sync/docSession", () => ({ syncManager: { registry: {}, disable: vi.fn(), setViewing: vi.fn() } }));
 
 const folder = { id: "identity", path: "/Baalda Vaults/Local", organizationId: null };
 const team = { id: "team", path: "/Baalda Vaults/Shared", organizationId: "member" };
@@ -83,6 +83,49 @@ it("requires confirmation before moving the exact local folder to Deleted Vaults
   await click("Delete Local");
   await click("Move to Deleted Vaults");
   expect(remove).toHaveBeenCalledWith(folder.path, folder.id);
+});
+
+it("renames the active folder without racing its saved path and reopens the same identity", async () => {
+  useStore.setState({ vault: { path: folder.path, name: "Local", epoch: 1 } });
+  const clear = vi.spyOn(ipc, "clearLastVault").mockResolvedValue();
+  const renamed = { ...folder, path: "/Baalda Vaults/Renamed" };
+  const rename = vi.spyOn(ipc, "renameFilesVault").mockResolvedValue(renamed.path);
+  await act(async () => showFilesVaults());
+  await click("Rename Local");
+  const input = host.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Renamed");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  vi.mocked(ipc.listFilesVaults).mockResolvedValue([renamed]);
+  await click("Save name");
+  expect(clear).not.toHaveBeenCalled();
+  expect(rename).toHaveBeenCalledWith(folder, "Renamed");
+  expect(open).toHaveBeenCalledWith(renamed.path, folder.id);
+  expect(host.textContent).toContain("Renamed");
+});
+
+it("lets the Files move remove the active folder from recents without a separate settings write", async () => {
+  useStore.setState({
+    vault: { path: folder.path, name: "Local", epoch: 1 },
+    deleteLocalVault: useStore.getInitialState().deleteLocalVault,
+  });
+  const clear = vi.spyOn(ipc, "clearLastVault").mockResolvedValue();
+  const move = vi.spyOn(ipc, "deleteVault").mockResolvedValue();
+  await act(async () => showFilesVaults());
+  await click("Delete Local");
+  await click("Move to Deleted Vaults");
+  expect(useStore.getState().vault).toBeNull();
+  expect(clear).not.toHaveBeenCalled();
+  expect(move).toHaveBeenCalledWith(folder.path, folder.id);
+});
+
+it("still clears the launch target when the user closes the vault", () => {
+  useStore.setState({ vault: { path: folder.path, name: "Local", epoch: 1 } });
+  const clear = vi.spyOn(ipc, "clearLastVault").mockResolvedValue();
+  useStore.getState().closeLocalVault();
+  expect(useStore.getState().vault).toBeNull();
+  expect(clear).toHaveBeenCalledOnce();
 });
 
 it("reopens the original vault after a rejected rename", async () => {
